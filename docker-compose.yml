@@ -12,19 +12,33 @@ services:
       - ${DATABASE_PORT}:5432
     volumes:
       - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   app:
-    image: stiv1100001/sIDP
+    # Docker image names must be lowercase ("sIDP" made `docker compose build` fail).
+    image: stiv1100001/sidp
     container_name: ${APP_NAME}_app
     build:
       dockerfile: Dockerfile
       context: .
       target: production
     env_file: .env
+    environment:
+      # Inside the compose network the database is reachable by service name,
+      # whatever DATABASE_HOST says for local development.
+      DATABASE_HOST: database
+      DATABASE_PORT: 5432
+      # The production image has no ts-node, so migrations run at startup.
+      DATABASE_MIGRATIONS_RUN: ${DATABASE_MIGRATIONS_RUN:-true}
     ports:
       - ${PORT}:${PORT}
     depends_on:
-      - database
+      database:
+        condition: service_healthy
     restart: always
 
 volumes:

@@ -48,9 +48,9 @@ export class User {
   @UpdateDateColumn()
   updatedAt!: Date;
 
-  @ApiProperty()
+  @ApiProperty({ nullable: true })
   @DeleteDateColumn()
-  deletedAt!: Date;
+  deletedAt!: Date | null;
 
   @ApiProperty({ type: () => Role, isArray: true })
   @ManyToMany(() => Role)

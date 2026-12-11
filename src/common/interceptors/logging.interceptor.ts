@@ -1,6 +1,7 @@
 import {
   CallHandler,
   ExecutionContext,
+  HttpException,
   Injectable,
   Logger,
   NestInterceptor,
@@ -14,18 +15,25 @@ export class LoggingInterceptor implements NestInterceptor {
   private readonly logger = new Logger('HTTP');
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    if (context.getType() !== 'http') return next.handle();
+
     const ctx = context.switchToHttp();
     const request = ctx.getRequest<Request>();
     const response = ctx.getResponse<Response>();
     const requestId = request.headers['x-request-id'] as string;
     const start = Date.now();
 
+    const log = (status: number) =>
+      this.logger.log(
+        `${request.method} ${request.originalUrl} ${status} ${Date.now() - start}ms [${requestId}]`,
+      );
+
+    // Log failed requests too: before, only successful ones were logged.
     return next.handle().pipe(
-      tap(() => {
-        const duration = Date.now() - start;
-        this.logger.log(
-          `${request.method} ${request.url} ${response.statusCode} ${duration}ms [${requestId}]`,
-        );
+      tap({
+        next: () => log(response.statusCode),
+        error: (err: unknown) =>
+          log(err instanceof HttpException ? err.getStatus() : 500),
       }),
     );
   }

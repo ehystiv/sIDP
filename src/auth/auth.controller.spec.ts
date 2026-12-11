@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -88,13 +89,18 @@ describe('AuthController', () => {
     });
   });
 
+  it('rejects a refresh request without a raw refresh token', () => {
+    const req = {
+      user: { sub: 'user-id', username: 'johndoe' },
+    } as unknown as IDPRequest;
+
+    expect(() => controller.refreshTokens(req)).toThrow(ForbiddenException);
+    expect(service.refreshTokens).not.toHaveBeenCalled();
+  });
+
   describe('logout', () => {
     it('delegates to the service with the requester id', async () => {
-      service.logout.mockResolvedValue({
-        affected: 1,
-        raw: [],
-        generatedMaps: [],
-      });
+      service.logout.mockResolvedValue(undefined);
       const req = {
         user: { sub: 'user-id', username: 'johndoe' },
       } as unknown as IDPRequest;

@@ -20,7 +20,12 @@ export class RolesGuard implements CanActivate {
     if (!requiredRoles || requiredRoles.length === 0) return true;
 
     const request = context.switchToHttp().getRequest<IDPRequest>();
-    const user = await this.usersService.findOneWithRoles(request.user.sub);
+    // A token can outlive its user (soft-deleted or purged): treat that as
+    // "not allowed" (403), not as a 404 on an unrelated route.
+    const user = await this.usersService
+      .findOneWithRoles(request.user.sub)
+      .catch(() => null);
+    if (!user) return false;
 
     return requiredRoles.some((required) =>
       user.roles.some((role) => role.name === required),

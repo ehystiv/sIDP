@@ -44,6 +44,10 @@ export class RolesService {
     return role;
   }
 
+  findByName(name: string): Promise<Role | null> {
+    return this.roleRepository.findOneBy({ name });
+  }
+
   async update(id: string, updateRoleDto: UpdateRoleDto): Promise<Role> {
     const role = await this.findOne(id);
 
@@ -55,7 +59,7 @@ export class RolesService {
   async remove(id: string): Promise<boolean> {
     const result = await this.roleRepository.delete({ id });
 
-    if (result.affected == 0) throw new NotFoundException('Role not found');
+    if (!result.affected) throw new NotFoundException('Role not found');
 
     return true;
   }

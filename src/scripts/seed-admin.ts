@@ -1,5 +1,4 @@
 import { NestFactory } from '@nestjs/core';
-import * as argon2 from 'argon2';
 import { AppModule } from 'src/app.module';
 import { UsersService } from 'src/users/users.service';
 import { RolesService } from 'src/roles/roles.service';
@@ -20,8 +19,8 @@ async function bootstrap() {
 
   if (!username || !password) {
     console.error(
-      'Usage: pnpm run seed:admin -- --username=<username> --password=<password> [--name=<name>]\n' +
-        '(or set ADMIN_USERNAME / ADMIN_PASSWORD / ADMIN_NAME env vars)',
+      'Usage: pnpm run seed:admin -- --username=<username> --password=<password> [--name=<name>] [--email=<email>]\n' +
+        '(or set ADMIN_USERNAME / ADMIN_PASSWORD / ADMIN_NAME / ADMIN_EMAIL env vars)',
     );
     process.exit(1);
   }
@@ -34,9 +33,7 @@ async function bootstrap() {
     const usersService = app.get(UsersService);
     const rolesService = app.get(RolesService);
 
-    let role = (await rolesService.findAll({ page: 1, limit: 100 })).data.find(
-      (r) => r.name === ADMIN_ROLE_NAME,
-    );
+    let role = await rolesService.findByName(ADMIN_ROLE_NAME);
     if (!role) {
       role = await rolesService.create({ name: ADMIN_ROLE_NAME });
       console.log(`Created role "${ADMIN_ROLE_NAME}"`);
@@ -45,15 +42,22 @@ async function bootstrap() {
     const userExists = await usersService.existsUsername(username);
     let userId: string;
     if (userExists) {
-      userId = (await usersService.findByUsername(username)).id;
-      console.log(`User "${username}" already exists, reusing it`);
+      const existing = await usersService.findByUsername(username, {
+        withDeleted: true,
+      });
+      userId = existing.id;
+      if (existing.deletedAt) {
+        await usersService.restore(userId);
+        console.log(`User "${username}" was soft-deleted, restored it`);
+      } else {
+        console.log(`User "${username}" already exists, reusing it`);
+      }
     } else {
-      const hashedPassword = await argon2.hash(password);
-      const created = await usersService.create({
+      const created = await usersService.register({
         name,
         username,
         email,
-        password: hashedPassword,
+        password,
       });
       userId = created.id;
       console.log(`Created user "${username}"`);
@@ -66,4 +70,7 @@ async function bootstrap() {
   }
 }
 
-bootstrap();
+bootstrap().catch((err: unknown) => {
+  console.error(err);
+  process.exit(1);
+});

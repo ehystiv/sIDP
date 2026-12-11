@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, UpdateResult } from 'typeorm';
+import { Not, Repository, UpdateResult } from 'typeorm';
 import * as argon2 from 'argon2';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -61,24 +61,52 @@ export class UsersService {
     return user;
   }
 
-  async findByUsername(username: string): Promise<User> {
-    const user = await this.userRepository.findOneBy({ username });
+  async findByUsername(
+    username: string,
+    { withDeleted = false }: { withDeleted?: boolean } = {},
+  ): Promise<User> {
+    const user = await this.userRepository.findOne({
+      where: { username },
+      withDeleted,
+    });
 
     if (!user) throw new NotFoundException('User not found');
 
     return user;
   }
 
+  // Soft-deleted users still hold their username and email in the unique
+  // columns, so they must count as taken: otherwise the insert fails later
+  // with a database error.
   existsUsername(username: string): Promise<boolean> {
-    return this.userRepository.existsBy({ username });
+    return this.userRepository.exists({
+      where: { username },
+      withDeleted: true,
+    });
   }
 
-  existsEmail(email: string): Promise<boolean> {
-    return this.userRepository.existsBy({ email });
+  existsEmail(email: string, excludeUserId?: string): Promise<boolean> {
+    return this.userRepository.exists({
+      where: excludeUserId ? { email, id: Not(excludeUserId) } : { email },
+      withDeleted: true,
+    });
   }
 
-  update(id: string, updateUserDto: UpdateUserDto): Promise<UpdateResult> {
-    return this.userRepository.update({ id }, updateUserDto);
+  async update(id: string, updateUserDto: UpdateUserDto): Promise<User> {
+    const user = await this.findOne(id);
+
+    if (
+      updateUserDto.email &&
+      (await this.existsEmail(updateUserDto.email, id))
+    ) {
+      throw new BadRequestException('Email already exists');
+    }
+
+    // Keep the entity instance (not a plain spread) so the serializer still
+    // strips `password` and `refreshToken` from the response.
+    Object.assign(user, updateUserDto);
+
+    return this.userRepository.save(user);
   }
 
   async changePassword(
@@ -109,9 +137,12 @@ export class UsersService {
     return this.userRepository.update({ id }, { refreshToken });
   }
 
-  // --- Admin-only operations ---
-
-  async adminCreate(createUserDto: CreateUserDto): Promise<User> {
+  /**
+   * Creates a user from a plain-text password: checks that username and
+   * email are free, then hashes the password. Used by both public signup and
+   * admin user creation.
+   */
+  async register(createUserDto: CreateUserDto): Promise<User> {
     const exists = await this.existsUsername(createUserDto.username);
     if (exists) {
       throw new BadRequestException('Username already exists');
@@ -129,6 +160,8 @@ export class UsersService {
     return this.userRepository.save(user);
   }
 
+  // --- Admin-only operations ---
+
   async resetPassword(id: string, newPassword: string): Promise<boolean> {
     await this.findOne(id);
 
@@ -145,15 +178,19 @@ export class UsersService {
   async restore(id: string): Promise<boolean> {
     const result = await this.userRepository.restore({ id });
 
-    if (result.affected == 0) throw new NotFoundException('User not found');
+    if (!result.affected) throw new NotFoundException('User not found');
 
     return true;
   }
 
   async remove(id: string): Promise<boolean> {
-    const result: UpdateResult = await this.userRepository.softDelete({ id });
+    const result = await this.userRepository.softDelete({ id });
 
-    if (result.affected == 0) throw new NotFoundException('User not found');
+    if (!result.affected) throw new NotFoundException('User not found');
+
+    // A deleted user must not be able to mint new tokens. Restoring the
+    // account requires a fresh sign-in.
+    await this.userRepository.update({ id }, { refreshToken: null });
 
     return true;
   }
@@ -161,7 +198,7 @@ export class UsersService {
   async removePermanently(id: string): Promise<boolean> {
     const result = await this.userRepository.delete({ id });
 
-    if (result.affected == 0) throw new NotFoundException('User not found');
+    if (!result.affected) throw new NotFoundException('User not found');
 
     return true;
   }

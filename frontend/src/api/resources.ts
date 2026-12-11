@@ -1,13 +1,19 @@
 import api from './client';
-import type { Role, User } from '../types';
+import type { Paginated, Role, User } from '../types';
+
+// The backend paginates lists (max 100 per page). The admin UI shows the
+// first 100 entries; a pager is still to do.
+const PAGE_LIMIT = 100;
 
 export function listUsers(trashed = false) {
   return api
-    .get<User[]>('/users', { params: { trashed } })
-    .then((res) => res.data);
+    .get<Paginated<User>>('/users', { params: { trashed, limit: PAGE_LIMIT } })
+    .then((res) => res.data.data);
 }
 
-export function updateUser(id: string, data: { name?: string; username?: string; password?: string }) {
+// Self-service endpoints: the username cannot be changed here (the backend
+// rejects unknown fields), only the display name and the email.
+export function updateUser(id: string, data: { name?: string; email?: string }) {
   return api.patch<User>(`/users/${id}`, data).then((res) => res.data);
 }
 
@@ -15,8 +21,15 @@ export function deleteUser(id: string) {
   return api.delete(`/users/${id}`);
 }
 
+// Admin endpoint: brings back a soft-deleted account.
+export function restoreUser(id: string) {
+  return api.post(`/admin/users/${id}/restore`);
+}
+
 export function listRoles() {
-  return api.get<Role[]>('/roles').then((res) => res.data);
+  return api
+    .get<Paginated<Role>>('/roles', { params: { limit: PAGE_LIMIT } })
+    .then((res) => res.data.data);
 }
 
 export function createRole(data: { name: string; description?: string }) {

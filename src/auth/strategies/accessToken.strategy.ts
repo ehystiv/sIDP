@@ -6,10 +6,10 @@ import { JwtPayload } from '../jwt-payload.type';
 
 @Injectable()
 export class AccessTokenStrategy extends PassportStrategy(Strategy, 'jwt') {
-  constructor(private config: ConfigService) {
+  constructor(config: ConfigService) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
-      secretOrKey: config.get<string>('jwt.secret') as string,
+      secretOrKey: config.getOrThrow<string>('jwt.secret'),
     });
   }
 

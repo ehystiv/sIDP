@@ -1,6 +1,4 @@
-# To get started with Dependabot version updates, you'll need to specify which
-# package ecosystems to update and where the package manifests are located.
-# Please see the documentation for all configuration options:
+# Dependabot version updates.
 # https://docs.github.com/github/administering-a-repository/configuration-options-for-dependency-updates
 
 version: 2
@@ -9,14 +7,24 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      # NestJS packages must move together (shared peer dependencies).
+      nestjs:
+        patterns:
+          - "@nestjs/*"
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
       interval: "weekly"
-  - package-ecosystem: "devcontainers"
-    directory: "/"
-    schedule:
-      interval: "weekly"
+    ignore:
+      # Stay on Node LTS (even majors): odd majors are short-lived "Current"
+      # releases, and Node 25+ no longer ships corepack.
+      - dependency-name: "node"
+        versions: ["25.x", "27.x", "29.x"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

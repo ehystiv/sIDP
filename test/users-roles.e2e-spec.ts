@@ -1,12 +1,8 @@
-import {
-  ClassSerializerInterceptor,
-  INestApplication,
-  ValidationPipe,
-} from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { Reflector } from '@nestjs/core';
 import request from 'supertest';
 import { AppModule } from './../src/app.module';
+import { configureApp } from './../src/app.setup';
 import { UsersService } from 'src/users/users.service';
 import { RolesService } from 'src/roles/roles.service';
 
@@ -34,42 +30,31 @@ describe('Users & Roles (e2e)', () => {
       imports: [AppModule],
     }).compile();
 
-    app = moduleFixture.createNestApplication();
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-      }),
-    );
-    app.useGlobalInterceptors(
-      new ClassSerializerInterceptor(app.get(Reflector)),
-    );
+    app = configureApp(moduleFixture.createNestApplication());
     await app.init();
 
     usersService = moduleFixture.get(UsersService);
     rolesService = moduleFixture.get(RolesService);
 
     const adminSignup = await request(app.getHttpServer())
-      .post('/auth/signup')
+      .post('/api/auth/signup')
       .send({ name: 'E2E Admin', username: adminUsername, password });
     adminToken = adminSignup.body.accessToken;
     const adminUser = await usersService.findByUsername(adminUsername);
 
-    const existingRoles = await rolesService.findAll({ page: 1, limit: 100 });
     const adminRole =
-      existingRoles.data.find((role) => role.name === 'admin') ??
+      (await rolesService.findByName('admin')) ??
       (await rolesService.create({ name: 'admin' }));
     await rolesService.assignToUser(adminUser.id, adminRole.id);
 
     const memberSignup = await request(app.getHttpServer())
-      .post('/auth/signup')
+      .post('/api/auth/signup')
       .send({ name: 'E2E Member', username: memberUsername, password });
     memberToken = memberSignup.body.accessToken;
     memberId = (await usersService.findByUsername(memberUsername)).id;
 
     const otherSignup = await request(app.getHttpServer())
-      .post('/auth/signup')
+      .post('/api/auth/signup')
       .send({ name: 'E2E Other', username: otherUsername, password });
     otherToken = otherSignup.body.accessToken;
     otherId = (await usersService.findByUsername(otherUsername)).id;
@@ -89,19 +74,19 @@ describe('Users & Roles (e2e)', () => {
 
   describe('GET /users (admin only)', () => {
     it('rejects requests without a token', async () => {
-      await request(app.getHttpServer()).get('/users').expect(401);
+      await request(app.getHttpServer()).get('/api/users').expect(401);
     });
 
     it('rejects non-admin users', async () => {
       await request(app.getHttpServer())
-        .get('/users')
+        .get('/api/users')
         .set('Authorization', `Bearer ${memberToken}`)
         .expect(403);
     });
 
     it('allows admin users', async () => {
       await request(app.getHttpServer())
-        .get('/users')
+        .get('/api/users')
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(200);
     });
@@ -110,28 +95,28 @@ describe('Users & Roles (e2e)', () => {
   describe('GET /users/:id', () => {
     it('allows a user to view their own account', async () => {
       await request(app.getHttpServer())
-        .get(`/users/${memberId}`)
+        .get(`/api/users/${memberId}`)
         .set('Authorization', `Bearer ${memberToken}`)
         .expect(200);
     });
 
     it('rejects a non-admin user viewing another account', async () => {
       await request(app.getHttpServer())
-        .get(`/users/${otherId}`)
+        .get(`/api/users/${otherId}`)
         .set('Authorization', `Bearer ${memberToken}`)
         .expect(403);
     });
 
     it('rejects a non-admin user viewing another account (reverse direction)', async () => {
       await request(app.getHttpServer())
-        .get(`/users/${memberId}`)
+        .get(`/api/users/${memberId}`)
         .set('Authorization', `Bearer ${otherToken}`)
         .expect(403);
     });
 
     it('allows an admin to view another account', async () => {
       await request(app.getHttpServer())
-        .get(`/users/${memberId}`)
+        .get(`/api/users/${memberId}`)
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(200);
     });
@@ -140,7 +125,7 @@ describe('Users & Roles (e2e)', () => {
   describe('PATCH /users/:id', () => {
     it('allows a user to update their own account', async () => {
       await request(app.getHttpServer())
-        .patch(`/users/${memberId}`)
+        .patch(`/api/users/${memberId}`)
         .set('Authorization', `Bearer ${memberToken}`)
         .send({ name: 'Updated Member' })
         .expect(200);
@@ -148,7 +133,7 @@ describe('Users & Roles (e2e)', () => {
 
     it("rejects updating another user's account", async () => {
       await request(app.getHttpServer())
-        .patch(`/users/${otherId}`)
+        .patch(`/api/users/${otherId}`)
         .set('Authorization', `Bearer ${memberToken}`)
         .send({ name: 'Hijacked' })
         .expect(403);
@@ -158,7 +143,7 @@ describe('Users & Roles (e2e)', () => {
   describe('Roles CRUD (admin only)', () => {
     it('rejects role creation without admin rights', async () => {
       await request(app.getHttpServer())
-        .post('/roles')
+        .post('/api/roles')
         .set('Authorization', `Bearer ${memberToken}`)
         .send({ name: roleName })
         .expect(403);
@@ -166,7 +151,7 @@ describe('Users & Roles (e2e)', () => {
 
     it('creates a role as admin', async () => {
       const response = await request(app.getHttpServer())
-        .post('/roles')
+        .post('/api/roles')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({ name: roleName, description: 'E2E role' })
         .expect(201);
@@ -177,7 +162,7 @@ describe('Users & Roles (e2e)', () => {
 
     it('lists roles as admin', async () => {
       const response = await request(app.getHttpServer())
-        .get('/roles')
+        .get('/api/roles')
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(200);
 
@@ -186,7 +171,7 @@ describe('Users & Roles (e2e)', () => {
 
     it('updates a role as admin', async () => {
       const response = await request(app.getHttpServer())
-        .patch(`/roles/${roleId}`)
+        .patch(`/api/roles/${roleId}`)
         .set('Authorization', `Bearer ${adminToken}`)
         .send({ description: 'Updated description' })
         .expect(200);
@@ -198,14 +183,14 @@ describe('Users & Roles (e2e)', () => {
   describe('Assigning roles to users', () => {
     it('rejects assignment without admin rights', async () => {
       await request(app.getHttpServer())
-        .post(`/users/${memberId}/roles/${roleId}`)
+        .post(`/api/users/${memberId}/roles/${roleId}`)
         .set('Authorization', `Bearer ${memberToken}`)
         .expect(403);
     });
 
     it('assigns a role to a user as admin', async () => {
       const response = await request(app.getHttpServer())
-        .post(`/users/${memberId}/roles/${roleId}`)
+        .post(`/api/users/${memberId}/roles/${roleId}`)
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(201);
 
@@ -216,7 +201,7 @@ describe('Users & Roles (e2e)', () => {
 
     it('removes a role from a user as admin', async () => {
       const response = await request(app.getHttpServer())
-        .delete(`/users/${memberId}/roles/${roleId}`)
+        .delete(`/api/users/${memberId}/roles/${roleId}`)
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(200);
 
@@ -227,7 +212,7 @@ describe('Users & Roles (e2e)', () => {
 
     it('deletes the role as admin', async () => {
       await request(app.getHttpServer())
-        .delete(`/roles/${roleId}`)
+        .delete(`/api/roles/${roleId}`)
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(200);
       roleId = '';

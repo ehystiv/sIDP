@@ -5,13 +5,16 @@ on:
     branches: [master]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   ci:
     runs-on: ubuntu-latest
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_DB: idp_test
           POSTGRES_USER: postgres
@@ -30,21 +33,27 @@ jobs:
       DATABASE_NAME: idp_test
       DATABASE_USERNAME: postgres
       DATABASE_PASSWORD: postgres
-      DATABASE_SYNCHRONIZE: true
+      # Build the schema from the migrations, as production does, so a
+      # missing or broken migration fails CI.
+      DATABASE_SYNCHRONIZE: false
+      DATABASE_MIGRATIONS_RUN: true
       JWT_SECRET: test-only-access-secret-not-for-production-use
       JWT_REFRESH_SECRET: test-only-refresh-secret-not-for-production-use
 
     steps:
       - uses: actions/checkout@v7
 
+      # Reads the pnpm version from "packageManager" in package.json.
       - uses: pnpm/action-setup@v6
-        with:
-          version: 10
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          # Jest needs Node 24.9+ to load the ESM-only NestJS 12 packages.
+          node-version-file: .nvmrc
           cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            frontend/pnpm-lock.yaml
 
       - run: pnpm install --frozen-lockfile
 
@@ -52,6 +61,11 @@ jobs:
 
       - run: pnpm run test
 
-      - run: pnpm run build
+      - run: pnpm run build:all
+
+      - run: pnpm run migration:run
+
+      - name: Check that the entities match the migrations
+        run: pnpm run migration:generate src/migrations/Pending --check
 
       - run: pnpm run test:e2e

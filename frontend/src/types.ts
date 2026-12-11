@@ -20,3 +20,10 @@ export interface Tokens {
   accessToken: string;
   refreshToken: string;
 }
+
+export interface Paginated<T> {
+  data: T[];
+  total: number;
+  page: number;
+  limit: number;
+}

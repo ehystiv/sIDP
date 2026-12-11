@@ -4,49 +4,67 @@
 
 ## Description
 
-SimpleIDP (sIDP) is a tiny, ready-to-use Identity Provider, built on top of [Nest.js](https://github.com/nestjs/nest) framework
+SimpleIDP (sIDP) is a tiny, ready-to-use Identity Provider, built on top of the [Nest.js](https://github.com/nestjs/nest) framework and PostgreSQL.
+
+## Requirements
+
+- Node.js 24 LTS (see `.nvmrc`). The app runs on Node 22.12+, but the test suite needs Node 24.9+.
+- pnpm, in the version pinned by `packageManager` in `package.json` (run `corepack enable`, or `npm i -g corepack && corepack enable` on Node 25+).
+- PostgreSQL (or Docker, see below).
 
 ## Installation
 
-Start cloning this repo on your machine, then install dependencies (_pnpm is higly recommended_)
-
 ```bash
-$ npm install
-$ yarn install
 $ pnpm install
+$ cp .env.example .env   # then fill in the database settings and the two JWT secrets
 ```
-
-For developing experience, if you already know how to use `devcontainer`, maybe you want to use it, a configuration is ready to use.
 
 ## Running the app
 
 ```bash
-# development
-$ npm run start
+# start only the database in Docker
+$ pnpm run db
 
-# watch mode
-$ npm run start:dev
+# create the schema
+$ pnpm run migration:run
 
-# production mode
-$ npm run start:prod
+# create the first admin user
+$ pnpm run seed:admin -- --username=admin --password='Str0ng!Pass'
+
+# development (watch mode); run the admin SPA with `pnpm --dir frontend dev`
+$ pnpm run start:dev
+
+# production
+$ pnpm run build:all
+$ pnpm run start:prod
 ```
+
+The API is served under `/api`, the Swagger UI at `/docs`, and the admin SPA at `/`.
+
+## Docker
+
+```bash
+$ docker compose up --build
+```
+
+The app container runs pending migrations at startup (`DATABASE_MIGRATIONS_RUN=true`).
 
 ## Test
 
 ```bash
 # unit tests
-$ npm run test
+$ pnpm run test
 
-# e2e tests
-$ npm run test:e2e
+# e2e tests (need a PostgreSQL database configured in the environment)
+$ pnpm run test:e2e
 
 # test coverage
-$ npm run test:cov
+$ pnpm run test:cov
 ```
 
 ## Stay in touch
 
-- Author - [Stefano Bichicchi](stefanobichicchi.it)
+- Author - [Stefano Bichicchi](https://stefanobichicchi.it)
 
 ## License
 

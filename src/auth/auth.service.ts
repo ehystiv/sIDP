@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   ForbiddenException,
   Injectable,
   UnauthorizedException,
@@ -10,6 +9,7 @@ import { CreateUserDto } from 'src/users/dto/create-user.dto';
 import { UsersService } from 'src/users/users.service';
 import { User } from 'src/users/entities/user.entity';
 import * as argon2 from 'argon2';
+import { randomUUID } from 'crypto';
 import { AuthDto } from './dto/auth.dto';
 
 type Tokens = {
@@ -31,88 +31,54 @@ export class AuthService {
   ) {}
 
   async signUp(createUserDto: CreateUserDto): Promise<Tokens> {
-    const userExists = await this.userService.existsUsername(
-      createUserDto.username,
-    );
+    const newUser = await this.userService.register(createUserDto);
 
-    if (userExists) throw new BadRequestException('Username already exists');
-
-    if (
-      createUserDto.email &&
-      (await this.userService.existsEmail(createUserDto.email))
-    ) {
-      throw new BadRequestException('Email already exists');
-    }
-
-    const hashedPassword = await this.hashData(createUserDto.password);
-
-    const newUser = await this.userService.create({
-      ...createUserDto,
-      password: hashedPassword,
-    });
-
-    const tokens = await this.getTokens(newUser.id, newUser.username);
-
-    await this.updateRefreshToken(newUser.id, tokens.refreshToken);
-
-    return tokens;
+    return this.issueTokens(newUser);
   }
 
   async signIn(data: AuthDto): Promise<Tokens> {
-    let user: User | null = null;
-    try {
-      user = await this.userService.findByUsername(data.username);
-    } catch {
-      user = null;
-    }
+    const user = await this.userService
+      .findByUsername(data.username)
+      .catch(() => null);
 
     // Always run an argon2 verification to avoid leaking whether the username
     // exists via response timing. When the user is missing, verify against a
     // throwaway hash so the comparison cost is comparable.
-    const passwordMatches = user
-      ? await argon2.verify(user.password, data.password)
-      : await argon2
-          .verify(DUMMY_PASSWORD_HASH, data.password)
-          .catch(() => false);
+    const passwordMatches = await argon2
+      .verify(user?.password ?? DUMMY_PASSWORD_HASH, data.password)
+      .catch(() => false);
 
     if (!user || !passwordMatches)
       throw new UnauthorizedException('Invalid credentials');
 
-    const tokens = await this.getTokens(user.id, user.username);
-    await this.updateRefreshToken(user.id, tokens.refreshToken);
-
-    return tokens;
+    return this.issueTokens(user);
   }
 
   async me(userId: string): Promise<User> {
     return this.userService.findOneWithRoles(userId);
   }
 
-  async logout(userId: string) {
-    return this.userService.updateRefreshToken(userId, null);
+  async logout(userId: string): Promise<void> {
+    await this.userService.updateRefreshToken(userId, null);
   }
 
-  async refreshTokens(userId: string, refreshToken: string) {
-    let user: User;
-    try {
-      user = await this.userService.findOne(userId);
-    } catch {
-      throw new ForbiddenException('Access Denied');
-    }
+  async refreshTokens(userId: string, refreshToken: string): Promise<Tokens> {
+    const user = await this.userService.findOne(userId).catch(() => null);
 
-    if (!user.refreshToken) throw new ForbiddenException('Access Denied');
+    if (!user?.refreshToken) throw new ForbiddenException('Access Denied');
 
-    const refreshTokenMatches = await argon2.verify(
-      user.refreshToken,
-      refreshToken,
-    );
+    const refreshTokenMatches = await argon2
+      .verify(user.refreshToken, refreshToken)
+      .catch(() => false);
 
     if (!refreshTokenMatches) throw new ForbiddenException('Access Denied');
 
+    return this.issueTokens(user);
+  }
+
+  private async issueTokens(user: Pick<User, 'id' | 'username'>) {
     const tokens = await this.getTokens(user.id, user.username);
-
     await this.updateRefreshToken(user.id, tokens.refreshToken);
-
     return tokens;
   }
 
@@ -142,6 +108,8 @@ export class AuthService {
         {
           sub: userId,
           username,
+          // Unique id so two refresh tokens issued in the same second differ.
+          jti: randomUUID(),
         },
         {
           secret: this.config.get<string>('jwt.refresh_secret'),

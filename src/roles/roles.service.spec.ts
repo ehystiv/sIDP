@@ -29,7 +29,7 @@ describe('RolesService', () => {
     refreshToken: null,
     createdAt: new Date(),
     updatedAt: new Date(),
-    deletedAt: null as unknown as Date,
+    deletedAt: null,
     roles: [],
   };
 
