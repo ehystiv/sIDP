@@ -40,7 +40,10 @@ async function onSubmit() {
   <div class="mx-auto mt-20 max-w-sm">
     <Card>
       <CardHeader>
-        <CardTitle class="text-xl">sIDP Admin</CardTitle>
+        <CardTitle class="flex items-center gap-2 text-xl">
+          <img src="/favicon.svg" alt="" class="size-8" />
+          sIDP Admin
+        </CardTitle>
         <CardDescription>Accedi per gestire utenti e ruoli</CardDescription>
       </CardHeader>
       <CardContent>
