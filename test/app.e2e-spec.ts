@@ -25,28 +25,37 @@ describe('Auth flow (e2e)', () => {
   });
 
   afterAll(async () => {
-    const user = await usersService.findByUsername(username).catch(() => null);
-    if (user) await usersService.removePermanently(user.id);
+    for (const name of [username, `${username}-new`]) {
+      const user = await usersService.findByUsername(name).catch(() => null);
+      if (user) await usersService.removePermanently(user.id);
+    }
 
     await app.close();
   });
 
-  it('signs up a new user without leaking the password hash', async () => {
+  it('signs up a new user without returning tokens or the password hash', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/auth/signup')
       .send({ name: 'E2E User', username, password })
-      .expect(201);
+      .expect(202);
 
-    expect(response.body).toHaveProperty('accessToken');
-    expect(response.body).toHaveProperty('refreshToken');
-    expect(response.body).not.toHaveProperty('password');
+    expect(Object.keys(response.body)).toEqual(['message']);
+    expect(response.headers['set-cookie']).toBeUndefined();
   });
 
-  it('rejects signup with a duplicate username', async () => {
-    await request(app.getHttpServer())
+  it('answers a duplicate signup exactly like a new one', async () => {
+    const fresh = await request(app.getHttpServer())
       .post('/api/auth/signup')
-      .send({ name: 'E2E User', username, password })
-      .expect(400);
+      .send({ name: 'E2E Dup', username: `${username}-new`, password })
+      .expect(202);
+    const duplicate = await request(app.getHttpServer())
+      .post('/api/auth/signup')
+      .send({ name: 'E2E Dup', username, password })
+      .expect(202);
+
+    expect(duplicate.body).toEqual(fresh.body);
+    const user = await usersService.findByUsername(username);
+    expect(user.name).toBe('E2E User');
   });
 
   it('signs in with valid credentials', async () => {

@@ -34,7 +34,7 @@ describe('Refresh cookie, POST logout, case-insensitive usernames (e2e)', () => 
     await http()
       .post('/api/auth/signup')
       .send({ name: 'E2E Cookie', username, password })
-      .expect(201);
+      .expect(202);
   });
 
   afterAll(async () => {
@@ -55,11 +55,14 @@ describe('Refresh cookie, POST logout, case-insensitive usernames (e2e)', () => 
       .expect(201);
   });
 
-  it('rejects a signup that differs only by case', async () => {
+  it('does not create a second account that differs only by case', async () => {
     await http()
       .post('/api/auth/signup')
       .send({ name: 'Dup', username: username.toUpperCase(), password })
-      .expect((res) => expect([400, 409]).toContain(res.status));
+      .expect(202);
+
+    const user = await usersService.findByUsername(username.toUpperCase());
+    expect(user.name).toBe('E2E Cookie');
   });
 
   it('sets the refresh token in an httpOnly, SameSite=Strict cookie', async () => {

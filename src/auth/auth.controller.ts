@@ -20,6 +20,7 @@ import { Session } from 'src/sessions/entities/session.entity';
 import { ClientInfo } from 'src/sessions/sessions.service';
 import { Throttle } from '@nestjs/throttler';
 import {
+  ApiAcceptedResponse,
   ApiBearerAuth,
   ApiCookieAuth,
   ApiOkResponse,
@@ -33,6 +34,7 @@ import { SignupEnabledGuard } from '../common/guards/signup-enabled.guard';
 import { AuthService } from './auth.service';
 import { AuthDto } from './dto/auth.dto';
 import { TokensDto } from './dto/tokens.dto';
+import { SIGNUP_MESSAGE, SignupResponseDto } from './dto/signup-response.dto';
 import { IDPRequest } from './idp-request.interface';
 import { REFRESH_COOKIE, refreshCookieOptions } from './refresh-cookie';
 
@@ -75,20 +77,18 @@ export class AuthController {
   @Post('signup')
   @UseGuards(SignupEnabledGuard)
   @Throttle({ default: { ttl: 60000, limit: 5 } })
+  @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Register a new user (only when SIGNUP_ENABLED=true)',
+    description:
+      'Always answers 202 with the same body, also when the username or email is taken, so the response does not reveal existing accounts. Sign in afterwards to get tokens.',
   })
-  @ApiOkResponse({ type: TokensDto })
+  @ApiAcceptedResponse({ type: SignupResponseDto })
   async signup(
     @Body() createUserDto: CreateUserDto,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    const tokens = await this.authService.signUp(
-      createUserDto,
-      clientInfo(req),
-    );
-    return this.withRefreshCookie(res, tokens);
+  ): Promise<SignupResponseDto> {
+    await this.authService.signUp(createUserDto);
+    return { message: SIGNUP_MESSAGE };
   }
 
   @Post('signin')

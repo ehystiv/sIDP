@@ -47,12 +47,13 @@ Security defaults:
 - Public signup (`POST /api/auth/signup`) is off. Set `SIGNUP_ENABLED=true` to allow it; otherwise admins create users.
 - Swagger UI is off when `NODE_ENV=production`, unless `SWAGGER_ENABLED=true`.
 - If a username already exists, `seed:admin` promotes it only when the password matches. `--reset-password` takes the account over and sets the new password.
-- After 10 failed sign-ins in 15 minutes, a username is locked for the rest of that window (on top of the per-IP limit).
+- Sign-in lockout (on top of the per-IP rate limit): 10 failures for a username from one IP lock that IP for 15 minutes. 100 failures for a username across all IPs lock it for new IPs only; IPs where the owner signed in during the last 30 days still work. An attacker therefore cannot lock the owner out of their usual network.
+- Signup always answers `202` with the same message, also when the username or email is taken, so it does not reveal existing accounts. It returns no tokens: sign in afterwards.
 - The `admin` role cannot be renamed or deleted, and the last admin cannot lose the role or be deleted.
 
 ## Authentication flow
 
-- `POST /api/auth/signin` (and `signup`) returns `{ accessToken, refreshToken }` and also sets the refresh token in the `sidp_refresh` cookie: `HttpOnly`, `SameSite=Strict`, `Secure`, `Path=/api/auth`.
+- `POST /api/auth/signin` returns `{ accessToken, refreshToken }` and also sets the refresh token in the `sidp_refresh` cookie: `HttpOnly`, `SameSite=Strict`, `Secure`, `Path=/api/auth`.
 - `GET /api/auth/refresh` reads the refresh token from that cookie, or from `Authorization: Bearer <refresh token>` for API clients. Every refresh rotates it: always keep the last pair you received. Replaying an older refresh token signs the user out of every device.
 - `POST /api/auth/logout` (access token in the `Authorization` header) signs out the current device and clears the cookie. It answers `204`.
 - `GET /api/auth/sessions` lists the caller's devices. `DELETE /api/auth/sessions/:id` signs out one of them, `DELETE /api/auth/sessions` signs out all the others.
@@ -108,6 +109,7 @@ These notes cover the changes from PR #19, #20, #22 and #23. Read them before yo
 | Duplicate role names and other unique conflicts answered `500` | `409` |
 | Malformed ids in the path answered `500` | `400` |
 | `POST /api/auth/signup` always open | Off unless `SIGNUP_ENABLED=true` (`403`) |
+| `POST /api/auth/signup` answered `201` with tokens, or `400` when taken | Always `202` with `{ message }` and no tokens; sign in afterwards |
 
 ## Docker
 

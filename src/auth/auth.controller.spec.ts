@@ -7,6 +7,7 @@ import { AuthService } from './auth.service';
 import { SignupEnabledGuard } from '../common/guards/signup-enabled.guard';
 import { CreateUserDto } from '../users/dto/create-user.dto';
 import { AuthDto } from './dto/auth.dto';
+import { SIGNUP_MESSAGE } from './dto/signup-response.dto';
 import { IDPRequest } from './idp-request.interface';
 
 describe('AuthController', () => {
@@ -78,22 +79,18 @@ describe('AuthController', () => {
   });
 
   describe('signup', () => {
-    it('delegates to the service and returns tokens', async () => {
+    it('delegates to the service and returns the same message, without tokens', async () => {
       const dto: CreateUserDto = {
         name: 'John Doe',
         username: 'johndoe',
         password: 'password123',
       };
-      service.signUp.mockResolvedValue(tokens);
+      service.signUp.mockResolvedValue(undefined);
 
-      const result = await controller.signup(dto, httpReq, httpRes);
+      const result = await controller.signup(dto);
 
-      expect(service.signUp).toHaveBeenCalledWith(dto, {
-        userAgent: 'jest',
-        ip: '127.0.0.1',
-      });
-      expect(result).toEqual(tokens);
-      expectRefreshCookie();
+      expect(service.signUp).toHaveBeenCalledWith(dto);
+      expect(result).toEqual({ message: SIGNUP_MESSAGE });
     });
   });
 
