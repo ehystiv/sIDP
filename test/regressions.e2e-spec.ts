@@ -3,7 +3,10 @@ import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from './../src/app.module';
 import { configureApp } from './../src/app.setup';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { UsersService } from 'src/users/users.service';
+import { User } from 'src/users/entities/user.entity';
 import { RolesService } from 'src/roles/roles.service';
 
 // Regression tests for bugs found during the code review.
@@ -11,6 +14,7 @@ import { RolesService } from 'src/roles/roles.service';
 describe('Regressions (e2e)', () => {
   let app: INestApplication;
   let usersService: UsersService;
+  let userRepository: Repository<User>;
   let rolesService: RolesService;
 
   const suffix = Date.now();
@@ -40,6 +44,7 @@ describe('Regressions (e2e)', () => {
     await app.init();
 
     usersService = moduleFixture.get(UsersService);
+    userRepository = moduleFixture.get(getRepositoryToken(User));
     rolesService = moduleFixture.get(RolesService);
 
     adminToken = (await signup(adminUsername)).body.accessToken;
@@ -59,7 +64,8 @@ describe('Regressions (e2e)', () => {
       const user = await usersService
         .findByUsername(username, { withDeleted: true })
         .catch(() => null);
-      if (user) await usersService.removePermanently(user.id);
+      // Direct delete: test cleanup must bypass the last-admin rule.
+      if (user) await userRepository.delete({ id: user.id });
     }
     for (const id of createdRoleIds) {
       await rolesService.remove(id).catch(() => null);

@@ -3,12 +3,16 @@ import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from './../src/app.module';
 import { configureApp } from './../src/app.setup';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { UsersService } from 'src/users/users.service';
+import { User } from 'src/users/entities/user.entity';
 import { RolesService } from 'src/roles/roles.service';
 
 describe('Users & Roles (e2e)', () => {
   let app: INestApplication;
   let usersService: UsersService;
+  let userRepository: Repository<User>;
   let rolesService: RolesService;
 
   const suffix = Date.now();
@@ -34,6 +38,7 @@ describe('Users & Roles (e2e)', () => {
     await app.init();
 
     usersService = moduleFixture.get(UsersService);
+    userRepository = moduleFixture.get(getRepositoryToken(User));
     rolesService = moduleFixture.get(RolesService);
 
     const adminSignup = await request(app.getHttpServer())
@@ -65,7 +70,8 @@ describe('Users & Roles (e2e)', () => {
       const user = await usersService
         .findByUsername(username)
         .catch(() => null);
-      if (user) await usersService.removePermanently(user.id);
+      // Direct delete: test cleanup must bypass the last-admin rule.
+      if (user) await userRepository.delete({ id: user.id });
     }
     if (roleId) await rolesService.remove(roleId).catch(() => null);
 
