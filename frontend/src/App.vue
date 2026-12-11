@@ -14,7 +14,10 @@ async function onLogout() {
 <template>
   <div class="min-h-screen bg-background">
     <nav v-if="authState.accessToken" class="flex items-center gap-6 border-b px-6 py-3">
-      <span class="font-semibold">sIDP Admin</span>
+      <span class="flex items-center gap-2 font-semibold">
+        <img src="/favicon.svg" alt="" class="size-6" />
+        sIDP Admin
+      </span>
       <RouterLink to="/" class="text-sm text-muted-foreground hover:text-foreground" active-class="text-foreground font-medium">
         Utenti
       </RouterLink>
