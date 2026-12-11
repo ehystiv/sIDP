@@ -1,15 +1,18 @@
 import { UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { SessionsService } from 'src/sessions/sessions.service';
 import { AccessTokenStrategy } from './accessToken.strategy';
 import { JwtPayload } from '../jwt-payload.type';
+import { SigningKeysService } from '../signing-keys.service';
 
 describe('AccessTokenStrategy', () => {
   const sessionsService = { isActive: jest.fn() };
   const strategy = new AccessTokenStrategy(
     {
-      getOrThrow: jest.fn().mockReturnValue('access-secret'),
-    } as unknown as ConfigService,
+      publicKeyPem: 'public-key',
+      algorithm: 'ES256',
+      issuer: 'sidp',
+      audience: 'sidp',
+    } as unknown as SigningKeysService,
     sessionsService as unknown as SessionsService,
   );
   const payload: JwtPayload = {

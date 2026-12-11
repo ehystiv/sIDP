@@ -16,6 +16,7 @@ import { Session } from 'src/sessions/entities/session.entity';
 import { AuthDto } from './dto/auth.dto';
 import { JwtPayload } from './jwt-payload.type';
 import { LoginAttemptsService } from './login-attempts.service';
+import { SigningKeysService } from './signing-keys.service';
 
 type Tokens = {
   accessToken: string;
@@ -35,6 +36,7 @@ export class AuthService {
     private jwtService: JwtService,
     private config: ConfigService,
     private loginAttempts: LoginAttemptsService,
+    private keys: SigningKeysService,
   ) {}
 
   async signUp(
@@ -141,7 +143,11 @@ export class AuthService {
 
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(payload, {
-        secret: this.config.get<string>('jwt.secret'),
+        privateKey: this.keys.privateKey,
+        algorithm: this.keys.algorithm,
+        keyid: this.keys.kid,
+        issuer: this.keys.issuer,
+        audience: this.keys.audience,
         expiresIn: this.config.get<string>(
           'jwt.accessTtl',
         ) as JwtSignOptions['expiresIn'],

@@ -80,7 +80,11 @@ export default () => ({
   },
   database: buildDataSourceOptions(process.env),
   jwt: {
-    secret: process.env.JWT_SECRET,
+    // PEM of the key that signs access tokens (or a path to it).
+    privateKey: process.env.JWT_PRIVATE_KEY || undefined,
+    privateKeyFile: process.env.JWT_PRIVATE_KEY_FILE || undefined,
+    issuer: process.env.JWT_ISSUER || 'sidp',
+    audience: process.env.JWT_AUDIENCE || 'sidp',
     refresh_secret: process.env.JWT_REFRESH_SECRET,
     accessTtl: process.env.JWT_ACCESS_TTL || '15m',
     refreshTtl: process.env.JWT_REFRESH_TTL || '7d',

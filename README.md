@@ -16,7 +16,8 @@ SimpleIDP (sIDP) is a tiny, ready-to-use Identity Provider, built on top of the 
 
 ```bash
 $ pnpm install
-$ cp .env.example .env   # then fill in the database settings and the two JWT secrets
+$ cp .env.example .env   # then fill in the database settings, the JWT key and the refresh secret
+$ openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out jwt-key.pem   # set JWT_PRIVATE_KEY_FILE=jwt-key.pem
 ```
 
 ## Running the app
@@ -48,6 +49,10 @@ Security defaults:
 - If a username already exists, `seed:admin` promotes it only when the password matches. `--reset-password` takes the account over and sets the new password.
 - After 10 failed sign-ins in 15 minutes, a username is locked for the rest of that window (on top of the per-IP limit).
 - The `admin` role cannot be renamed or deleted, and the last admin cannot lose the role or be deleted.
+
+## Verifying tokens in other services
+
+Access tokens are signed with the asymmetric key from `JWT_PRIVATE_KEY` / `JWT_PRIVATE_KEY_FILE` (ES256 or RS256). Other services verify them with the public keys at `GET /api/.well-known/jwks.json` and must check `iss` (`JWT_ISSUER`) and `aud` (`JWT_AUDIENCE`). They cannot mint tokens. To rotate the key, replace it and restart: tokens signed with the old key stop working (at most `JWT_ACCESS_TTL` of access, users then refresh).
 
 ## Docker
 

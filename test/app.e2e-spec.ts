@@ -1,5 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { JwtService } from '@nestjs/jwt';
+import { createPublicKey } from 'crypto';
 import request from 'supertest';
 import { AppModule } from './../src/app.module';
 import { configureApp } from './../src/app.setup';
@@ -55,6 +57,52 @@ describe('Auth flow (e2e)', () => {
 
     expect(response.body).toHaveProperty('accessToken');
     expect(response.body).toHaveProperty('refreshToken');
+  });
+
+  it('signs access tokens that relying parties verify with the JWKS', async () => {
+    const { body: tokens } = await request(app.getHttpServer())
+      .post('/api/auth/signin')
+      .send({ username, password })
+      .expect(201);
+    const { body: jwks } = await request(app.getHttpServer())
+      .get('/api/.well-known/jwks.json')
+      .expect(200);
+
+    const header = JSON.parse(
+      Buffer.from(tokens.accessToken.split('.')[0], 'base64url').toString(),
+    );
+    const jwk = jwks.keys.find(
+      (key: { kid: string }) => key.kid === header.kid,
+    );
+    expect(jwk).toBeDefined();
+    expect(jwk).not.toHaveProperty('d');
+    expect(header.alg).toBe(jwk.alg);
+
+    const payload = await new JwtService().verifyAsync(tokens.accessToken, {
+      publicKey: createPublicKey({ key: jwk, format: 'jwk' }).export({
+        type: 'spki',
+        format: 'pem',
+      }) as string,
+      algorithms: [jwk.alg],
+      issuer: 'sidp',
+      audience: 'sidp',
+    });
+    expect(payload).toMatchObject({ username, iss: 'sidp', aud: 'sidp' });
+  });
+
+  it('rejects an access token signed with HS256', async () => {
+    const forged = await new JwtService().signAsync(
+      { sub: 'x', username, sid: 'x' },
+      {
+        secret: 'any-secret-of-at-least-32-characters!!',
+        issuer: 'sidp',
+        audience: 'sidp',
+      },
+    );
+    await request(app.getHttpServer())
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${forged}`)
+      .expect(401);
   });
 
   it('rejects signin with an invalid password', async () => {

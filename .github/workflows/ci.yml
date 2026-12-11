@@ -37,7 +37,13 @@ jobs:
       # missing or broken migration fails CI.
       DATABASE_SYNCHRONIZE: false
       DATABASE_MIGRATIONS_RUN: true
-      JWT_SECRET: test-only-access-secret-not-for-production-use
+      # Test-only key pair, never used outside CI.
+      JWT_PRIVATE_KEY: |
+        -----BEGIN PRIVATE KEY-----
+        MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgNSLbK96Cq0gkxp6l
+        ZfXsNak4F2egmEEcd9n/ZumYX/ihRANCAAQPJVd8zFori0pWWqFBKG2GOuLw7UF9
+        ALxBzyMTseE+KxehOyRdvkI9LVj+5ZWjMFQ4v8EumW7O6vLzAVRqFMOO
+        -----END PRIVATE KEY-----
       JWT_REFRESH_SECRET: test-only-refresh-secret-not-for-production-use
       # The e2e tests create their users through the public signup.
       SIGNUP_ENABLED: true

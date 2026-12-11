@@ -18,6 +18,7 @@ import {
   LoginAttemptsService,
   MAX_FAILED_LOGINS,
 } from './login-attempts.service';
+import { SigningKeysService } from './signing-keys.service';
 
 jest.mock('argon2', () => ({
   hash: jest.fn(),
@@ -73,6 +74,16 @@ describe('AuthService', () => {
           },
         },
         {
+          provide: SigningKeysService,
+          useValue: {
+            privateKey: 'private-key',
+            algorithm: 'ES256',
+            kid: 'kid',
+            issuer: 'sidp',
+            audience: 'sidp',
+          },
+        },
+        {
           provide: JwtService,
           useValue: { signAsync: jest.fn(), decode: jest.fn() },
         },
@@ -80,7 +91,6 @@ describe('AuthService', () => {
           provide: ConfigService,
           useValue: {
             get: jest.fn((key: string) => {
-              if (key === 'jwt.secret') return 'access-secret';
               if (key === 'jwt.refresh_secret') return 'refresh-secret';
               if (key === 'jwt.accessTtl') return '15m';
               if (key === 'jwt.refreshTtl') return '7d';
