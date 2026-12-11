@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { createRole, deleteRole, listRoles, updateRole } from '../api/resources';
+import { createRole, deleteRole, listRoles, PAGE_SIZE, updateRole } from '../api/resources';
+import Pager from '@/components/Pager.vue';
 import type { Role } from '../types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,6 +16,8 @@ import {
 } from '@/components/ui/table';
 
 const roles = ref<Role[]>([]);
+const page = ref(1);
+const total = ref(0);
 const error = ref('');
 
 const newName = ref('');
@@ -27,13 +30,25 @@ const editDescription = ref('');
 async function refresh() {
   error.value = '';
   try {
-    roles.value = await listRoles();
+    const res = await listRoles(page.value);
+    // The last row of the last page was removed: show the page before.
+    if (res.data.length === 0 && page.value > 1) {
+      page.value--;
+      return refresh();
+    }
+    roles.value = res.data;
+    total.value = res.total;
   } catch (err: any) {
     error.value = err.response?.data?.message ?? 'Errore nel caricamento dei ruoli';
   }
 }
 
 onMounted(refresh);
+
+function onPage(value: number) {
+  page.value = value;
+  refresh();
+}
 
 async function onCreate() {
   if (!newName.value) return;
@@ -125,5 +140,7 @@ async function onDelete(id: string) {
         </TableRow>
       </TableBody>
     </Table>
+
+    <Pager :page="page" :page-size="PAGE_SIZE" :total="total" @update:page="onPage" />
   </div>
 </template>
