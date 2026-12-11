@@ -1,6 +1,7 @@
 import {
   ClassSerializerInterceptor,
   INestApplication,
+  Logger,
   ValidationPipe,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -23,6 +24,11 @@ export function configureApp(app: INestApplication): INestApplication {
 
   const trustProxy = config.get<boolean | number | string>('app.trustProxy');
   if (trustProxy !== undefined && trustProxy !== false) {
+    if (trustProxy === true) {
+      new Logger('Setup').warn(
+        'TRUST_PROXY=true trusts any X-Forwarded-For header: a client that reaches the app directly can fake its IP and bypass rate limits. Prefer a hop count (e.g. 1) or the proxy address.',
+      );
+    }
     // Needed behind a reverse proxy so rate limiting and logs see the real
     // client IP instead of the proxy's.
     (app as NestExpressApplication).set('trust proxy', trustProxy);

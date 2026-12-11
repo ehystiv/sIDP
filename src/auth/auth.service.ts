@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   UnauthorizedException,
@@ -14,6 +15,7 @@ import { ClientInfo, SessionsService } from 'src/sessions/sessions.service';
 import { Session } from 'src/sessions/entities/session.entity';
 import { AuthDto } from './dto/auth.dto';
 import { JwtPayload } from './jwt-payload.type';
+import { LoginAttemptsService } from './login-attempts.service';
 
 type Tokens = {
   accessToken: string;
@@ -32,18 +34,30 @@ export class AuthService {
     private sessionsService: SessionsService,
     private jwtService: JwtService,
     private config: ConfigService,
+    private loginAttempts: LoginAttemptsService,
   ) {}
 
   async signUp(
     createUserDto: CreateUserDto,
     client: ClientInfo = {},
   ): Promise<Tokens> {
-    const newUser = await this.userService.register(createUserDto);
+    // Public endpoint: one message for a taken username or email, so the
+    // response does not say which of the two already exists.
+    const newUser = await this.userService
+      .register(createUserDto)
+      .catch((error: unknown) => {
+        if (error instanceof BadRequestException) {
+          throw new BadRequestException('Username or email not available');
+        }
+        throw error;
+      });
 
     return this.startSession(newUser, client);
   }
 
   async signIn(data: AuthDto, client: ClientInfo = {}): Promise<Tokens> {
+    this.loginAttempts.assertNotLocked(data.username);
+
     const user = await this.userService
       .findByUsername(data.username)
       .catch(() => null);
@@ -55,8 +69,12 @@ export class AuthService {
       .verify(user?.password ?? DUMMY_PASSWORD_HASH, data.password)
       .catch(() => false);
 
-    if (!user || !passwordMatches)
+    if (!user || !passwordMatches) {
+      this.loginAttempts.recordFailure(data.username);
       throw new UnauthorizedException('Invalid credentials');
+    }
+
+    this.loginAttempts.reset(data.username);
 
     return this.startSession(user, client);
   }

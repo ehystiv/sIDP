@@ -24,6 +24,7 @@ import {
 import { CreateUserDto } from 'src/users/dto/create-user.dto';
 import { AccessTokenGuard } from '../common/guards/access-token.guard';
 import { RefreshTokenGuard } from '../common/guards/refresh-token.guard';
+import { SignupEnabledGuard } from '../common/guards/signup-enabled.guard';
 import { AuthService } from './auth.service';
 import { AuthDto } from './dto/auth.dto';
 import { TokensDto } from './dto/tokens.dto';
@@ -39,8 +40,11 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('signup')
+  @UseGuards(SignupEnabledGuard)
   @Throttle({ default: { ttl: 60000, limit: 5 } })
-  @ApiOperation({ summary: 'Register a new user' })
+  @ApiOperation({
+    summary: 'Register a new user (only when SIGNUP_ENABLED=true)',
+  })
   @ApiOkResponse({ type: TokensDto })
   signup(@Body() createUserDto: CreateUserDto, @Req() req: Request) {
     return this.authService.signUp(createUserDto, clientInfo(req));

@@ -46,6 +46,7 @@ describe('UsersService', () => {
             findOne: jest.fn(),
             findOneBy: jest.fn(),
             exists: jest.fn(),
+            count: jest.fn(),
             update: jest.fn(),
             softDelete: jest.fn(),
             restore: jest.fn(),
@@ -333,6 +334,35 @@ describe('UsersService', () => {
       );
     });
   });
+
+  describe.each(['remove', 'removePermanently'] as const)(
+    '%s on the last admin',
+    (method) => {
+      it('refuses to delete the only active admin', async () => {
+        repository.exists.mockResolvedValue(true);
+        repository.count.mockResolvedValue(1);
+
+        await expect(service[method]('user-id')).rejects.toThrow(
+          BadRequestException,
+        );
+        expect(repository.softDelete).not.toHaveBeenCalled();
+        expect(repository.delete).not.toHaveBeenCalled();
+      });
+
+      it('deletes an admin when another admin remains', async () => {
+        repository.exists.mockResolvedValue(true);
+        repository.count.mockResolvedValue(2);
+        repository.softDelete.mockResolvedValue({
+          affected: 1,
+          raw: [],
+          generatedMaps: [],
+        });
+        repository.delete.mockResolvedValue({ affected: 1, raw: [] });
+
+        await expect(service[method]('user-id')).resolves.toBe(true);
+      });
+    },
+  );
 
   describe('removePermanently', () => {
     it('hard-deletes the user when found', async () => {

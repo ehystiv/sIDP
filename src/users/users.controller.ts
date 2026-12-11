@@ -11,6 +11,7 @@ import {
   ForbiddenException,
   ParseUUIDPipe,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UsersService } from './users.service';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -66,6 +67,9 @@ export class UsersController {
   }
 
   @Patch(':id/password')
+  // Each call runs argon2 twice, and a stolen access token must not allow
+  // guessing the current password at the global rate.
+  @Throttle({ default: { ttl: 60000, limit: 5 } })
   @ApiOperation({ summary: 'Change your own password' })
   changePassword(
     @Param('id', ParseUUIDPipe) id: string,

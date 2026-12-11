@@ -8,8 +8,11 @@ services:
       POSTGRES_USER: ${DATABASE_USERNAME}
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
     env_file: .env
+    # Published on the loopback interface only, for local tools. Docker port
+    # rules bypass host firewalls such as ufw, so 0.0.0.0 would expose the
+    # database to the whole network.
     ports:
-      - ${DATABASE_PORT}:5432
+      - 127.0.0.1:${DATABASE_PORT}:5432
     volumes:
       - data:/var/lib/postgresql/data
     healthcheck:
