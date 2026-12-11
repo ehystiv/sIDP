@@ -13,7 +13,7 @@
     "db:stop": "docker compose stop database",
     "prebuild": "rimraf dist",
     "build": "nest build",
-    "build:frontend": "pnpm --dir frontend install && pnpm --dir frontend build",
+    "build:frontend": "pnpm --dir frontend install --ignore-workspace && pnpm --dir frontend build",
     "build:all": "pnpm run build:frontend && pnpm run build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
