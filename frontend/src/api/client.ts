@@ -23,7 +23,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Gets a new access token. The refresh token is the httpOnly cookie, which the
  * browser attaches by itself. Returns the new access token.
  */
-function refreshAccessToken(): Promise<string> {
+function refreshAccessToken({ waitForOtherTabs = true } = {}): Promise<string> {
   if (!refreshPromise) {
     const previous = authState.accessToken;
     refreshPromise = axios
@@ -33,6 +33,7 @@ function refreshAccessToken(): Promise<string> {
         return data.accessToken;
       })
       .catch(async (error) => {
+        if (!waitForOtherTabs) throw error;
         // Another tab may have rotated the cookie at the same moment: the
         // backend then refuses this request, and that tab stores the new
         // access token. Give it a moment and use it.
@@ -49,6 +50,25 @@ function refreshAccessToken(): Promise<string> {
       });
   }
   return refreshPromise;
+}
+
+let sessionRestoreTried = false;
+
+/**
+ * Signs the page in from the refresh cookie when there is no access token,
+ * for example after the browser storage was cleared. Tried once per page load:
+ * after a logout or a failed attempt the login page shows as usual.
+ */
+export async function restoreSession(): Promise<boolean> {
+  if (authState.accessToken) return true;
+  if (sessionRestoreTried) return false;
+  sessionRestoreTried = true;
+  try {
+    await refreshAccessToken({ waitForOtherTabs: false });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 api.interceptors.response.use(

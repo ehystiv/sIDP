@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import { authState } from '../stores/auth';
+import { restoreSession } from '../api/client';
 import LoginView from '../views/LoginView.vue';
 import UsersView from '../views/UsersView.vue';
 import RolesView from '../views/RolesView.vue';
@@ -13,11 +13,12 @@ const router = createRouter({
   ],
 });
 
-router.beforeEach((to) => {
-  if (to.meta.requiresAuth && !authState.accessToken) {
+router.beforeEach(async (to) => {
+  const signedIn = await restoreSession();
+  if (to.meta.requiresAuth && !signedIn) {
     return { name: 'login', query: { redirect: to.fullPath } };
   }
-  if (to.name === 'login' && authState.accessToken) {
+  if (to.name === 'login' && signedIn) {
     return { name: 'users' };
   }
 });

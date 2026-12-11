@@ -12,10 +12,20 @@ updates:
       nestjs:
         patterns:
           - "@nestjs/*"
+    ignore:
+      # TypeScript 7 is the native (Go) compiler and has no JavaScript API yet:
+      # typescript-eslint, ts-jest, ts-node, the Nest CLI and vue-tsc need it.
+      - dependency-name: "typescript"
+        versions: [">=7"]
   - package-ecosystem: "npm"
     directory: "/frontend"
     schedule:
       interval: "weekly"
+    ignore:
+      # TypeScript 7 is the native (Go) compiler and has no JavaScript API yet:
+      # typescript-eslint, ts-jest, ts-node, the Nest CLI and vue-tsc need it.
+      - dependency-name: "typescript"
+        versions: [">=7"]
   - package-ecosystem: "docker"
     directory: "/"
     schedule:

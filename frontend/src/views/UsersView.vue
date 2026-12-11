@@ -4,8 +4,9 @@ import { authState } from '../stores/auth';
 import {
   assignRole,
   deleteUser,
-  listRoles,
+  listAllRoles,
   listUsers,
+  PAGE_SIZE,
   removeRole,
   restoreUser,
   updateUser,
@@ -17,6 +18,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { X } from '@lucide/vue';
+import Pager from '@/components/Pager.vue';
 import {
   Table,
   TableBody,
@@ -36,6 +38,8 @@ import {
 const users = ref<User[]>([]);
 const roles = ref<Role[]>([]);
 const trashed = ref(false);
+const page = ref(1);
+const total = ref(0);
 const error = ref('');
 
 const editingId = ref<string | null>(null);
@@ -47,8 +51,17 @@ const roleToAdd = ref<Record<string, string>>({});
 async function refresh() {
   error.value = '';
   try {
-    const [usersRes, rolesRes] = await Promise.all([listUsers(trashed.value), listRoles()]);
-    users.value = usersRes;
+    const [usersRes, rolesRes] = await Promise.all([
+      listUsers(trashed.value, page.value),
+      listAllRoles(),
+    ]);
+    // The last row of the last page was removed: show the page before.
+    if (usersRes.data.length === 0 && page.value > 1) {
+      page.value--;
+      return refresh();
+    }
+    users.value = usersRes.data;
+    total.value = usersRes.total;
     roles.value = rolesRes;
   } catch (err: any) {
     error.value = err.response?.data?.message ?? 'Errore nel caricamento dei dati';
@@ -59,6 +72,12 @@ onMounted(refresh);
 
 function onToggleTrashed(value: boolean | 'indeterminate') {
   trashed.value = value === true;
+  page.value = 1;
+  refresh();
+}
+
+function onPage(value: number) {
+  page.value = value;
   refresh();
 }
 
@@ -207,5 +226,7 @@ async function onRemoveRole(userId: string, roleId: string) {
         </TableRow>
       </TableBody>
     </Table>
+
+    <Pager :page="page" :page-size="PAGE_SIZE" :total="total" @update:page="onPage" />
   </div>
 </template>
