@@ -1,5 +1,5 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios';
-import { authState, clearTokens, setTokens } from '../stores/auth';
+import { authState, clearTokens, loadTokens, setTokens } from '../stores/auth';
 import type { Tokens } from '../types';
 
 interface RetryableRequestConfig extends InternalAxiosRequestConfig {
@@ -19,13 +19,23 @@ let refreshPromise: Promise<Tokens> | null = null;
 
 function refreshTokens(): Promise<Tokens> {
   if (!refreshPromise) {
+    const usedRefreshToken = authState.refreshToken;
     refreshPromise = axios
       .get<Tokens>('/api/auth/refresh', {
-        headers: { Authorization: `Bearer ${authState.refreshToken}` },
+        headers: { Authorization: `Bearer ${usedRefreshToken}` },
       })
       .then(({ data }) => {
         setTokens(data);
         return data;
+      })
+      .catch((error) => {
+        // Another tab may have rotated the token a moment earlier: use its pair.
+        const stored = loadTokens();
+        if (stored && stored.refreshToken !== usedRefreshToken) {
+          setTokens(stored);
+          return stored;
+        }
+        throw error;
       })
       .finally(() => {
         refreshPromise = null;

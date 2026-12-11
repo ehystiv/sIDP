@@ -4,7 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository, UpdateResult } from 'typeorm';
+import { Not, Repository } from 'typeorm';
+import { SessionsService } from 'src/sessions/sessions.service';
 import * as argon2 from 'argon2';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -19,6 +20,7 @@ import {
 export class UsersService {
   constructor(
     @InjectRepository(User) private userRepository: Repository<User>,
+    private sessionsService: SessionsService,
   ) {}
 
   create(createUserDto: CreateUserDto): Promise<User> {
@@ -103,7 +105,7 @@ export class UsersService {
     }
 
     // Keep the entity instance (not a plain spread) so the serializer still
-    // strips `password` and `refreshToken` from the response.
+    // strips `password` from the response.
     Object.assign(user, updateUserDto);
 
     return this.userRepository.save(user);
@@ -121,20 +123,11 @@ export class UsersService {
     }
 
     const hashed = await argon2.hash(newPassword);
-    // Invalidate existing sessions on password change by clearing the refresh token.
-    await this.userRepository.update(
-      { id },
-      { password: hashed, refreshToken: null },
-    );
+    await this.userRepository.update({ id }, { password: hashed });
+    // A password change signs out every device, including the current one.
+    await this.sessionsService.revokeAllForUser(id);
 
     return true;
-  }
-
-  updateRefreshToken(
-    id: string,
-    refreshToken: string | null,
-  ): Promise<UpdateResult> {
-    return this.userRepository.update({ id }, { refreshToken });
   }
 
   /**
@@ -166,11 +159,8 @@ export class UsersService {
     await this.findOne(id);
 
     const hashed = await argon2.hash(newPassword);
-    // Clear the refresh token so existing sessions are invalidated.
-    await this.userRepository.update(
-      { id },
-      { password: hashed, refreshToken: null },
-    );
+    await this.userRepository.update({ id }, { password: hashed });
+    await this.sessionsService.revokeAllForUser(id);
 
     return true;
   }
@@ -188,9 +178,9 @@ export class UsersService {
 
     if (!result.affected) throw new NotFoundException('User not found');
 
-    // A deleted user must not be able to mint new tokens. Restoring the
+    // A deleted user is signed out everywhere at once. Restoring the
     // account requires a fresh sign-in.
-    await this.userRepository.update({ id }, { refreshToken: null });
+    await this.sessionsService.revokeAllForUser(id);
 
     return true;
   }

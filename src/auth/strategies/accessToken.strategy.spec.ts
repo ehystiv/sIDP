@@ -1,21 +1,47 @@
+import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { SessionsService } from 'src/sessions/sessions.service';
 import { AccessTokenStrategy } from './accessToken.strategy';
 import { JwtPayload } from '../jwt-payload.type';
 
 describe('AccessTokenStrategy', () => {
-  let strategy: AccessTokenStrategy;
-
-  beforeEach(() => {
-    const config = {
+  const sessionsService = { isActive: jest.fn() };
+  const strategy = new AccessTokenStrategy(
+    {
       getOrThrow: jest.fn().mockReturnValue('access-secret'),
-    } as unknown as ConfigService;
+    } as unknown as ConfigService,
+    sessionsService as unknown as SessionsService,
+  );
+  const payload: JwtPayload = {
+    sub: 'user-id',
+    username: 'johndoe',
+    sid: 'session-id',
+  };
 
-    strategy = new AccessTokenStrategy(config);
+  afterEach(() => jest.clearAllMocks());
+
+  it('returns the payload when the session is active', async () => {
+    sessionsService.isActive.mockResolvedValue(true);
+
+    await expect(strategy.validate(payload)).resolves.toEqual(payload);
+    expect(sessionsService.isActive).toHaveBeenCalledWith(
+      'session-id',
+      'user-id',
+    );
   });
 
-  it('returns the payload unchanged', () => {
-    const payload: JwtPayload = { sub: 'user-id', username: 'johndoe' };
+  it('rejects a token whose session was revoked', async () => {
+    sessionsService.isActive.mockResolvedValue(false);
 
-    expect(strategy.validate(payload)).toEqual(payload);
+    await expect(strategy.validate(payload)).rejects.toThrow(
+      UnauthorizedException,
+    );
+  });
+
+  it('rejects a token issued before sessions existed (no sid)', async () => {
+    await expect(
+      strategy.validate({ sub: 'user-id', username: 'johndoe' } as JwtPayload),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(sessionsService.isActive).not.toHaveBeenCalled();
   });
 });

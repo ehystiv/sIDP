@@ -29,12 +29,21 @@ function buildState(tokens: Tokens | null): AuthState {
   };
 }
 
-function loadTokens(): Tokens | null {
+export function loadTokens(): Tokens | null {
   const raw = localStorage.getItem(STORAGE_KEY);
   return raw ? (JSON.parse(raw) as Tokens) : null;
 }
 
 export const authState = reactive<AuthState>(buildState(loadTokens()));
+
+// Keep every open tab on the same tokens: when one tab refreshes, the others
+// pick up the new pair instead of replaying the old refresh token (which the
+// backend would refuse, and treat as theft if it were older).
+window.addEventListener('storage', (event) => {
+  if (event.key === STORAGE_KEY) {
+    Object.assign(authState, buildState(loadTokens()));
+  }
+});
 
 export function setTokens(tokens: Tokens) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(tokens));

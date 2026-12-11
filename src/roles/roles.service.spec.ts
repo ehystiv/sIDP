@@ -26,7 +26,6 @@ describe('RolesService', () => {
     username: 'johndoe',
     email: null,
     password: 'hashed-password',
-    refreshToken: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     deletedAt: null,

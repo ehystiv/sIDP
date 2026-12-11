@@ -35,11 +35,6 @@ export class User {
   @Exclude()
   password!: string;
 
-  @ApiHideProperty()
-  @Column({ type: 'varchar', nullable: true })
-  @Exclude()
-  refreshToken!: string | null;
-
   @ApiProperty()
   @CreateDateColumn()
   createdAt!: Date;
