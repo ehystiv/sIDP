@@ -8,6 +8,7 @@ import { Repository } from 'typeorm';
 import { UsersService } from 'src/users/users.service';
 import { User } from 'src/users/entities/user.entity';
 import { RolesService } from 'src/roles/roles.service';
+import { signupAndSignIn } from './helpers';
 
 describe('Users & Roles (e2e)', () => {
   let app: INestApplication;
@@ -41,10 +42,13 @@ describe('Users & Roles (e2e)', () => {
     userRepository = moduleFixture.get(getRepositoryToken(User));
     rolesService = moduleFixture.get(RolesService);
 
-    const adminSignup = await request(app.getHttpServer())
-      .post('/api/auth/signup')
-      .send({ name: 'E2E Admin', username: adminUsername, password });
-    adminToken = adminSignup.body.accessToken;
+    adminToken = (
+      await signupAndSignIn(app, {
+        name: 'E2E Admin',
+        username: adminUsername,
+        password,
+      })
+    ).accessToken;
     const adminUser = await usersService.findByUsername(adminUsername);
 
     const adminRole =
@@ -52,16 +56,22 @@ describe('Users & Roles (e2e)', () => {
       (await rolesService.create({ name: 'admin' }));
     await rolesService.assignToUser(adminUser.id, adminRole.id);
 
-    const memberSignup = await request(app.getHttpServer())
-      .post('/api/auth/signup')
-      .send({ name: 'E2E Member', username: memberUsername, password });
-    memberToken = memberSignup.body.accessToken;
+    memberToken = (
+      await signupAndSignIn(app, {
+        name: 'E2E Member',
+        username: memberUsername,
+        password,
+      })
+    ).accessToken;
     memberId = (await usersService.findByUsername(memberUsername)).id;
 
-    const otherSignup = await request(app.getHttpServer())
-      .post('/api/auth/signup')
-      .send({ name: 'E2E Other', username: otherUsername, password });
-    otherToken = otherSignup.body.accessToken;
+    otherToken = (
+      await signupAndSignIn(app, {
+        name: 'E2E Other',
+        username: otherUsername,
+        password,
+      })
+    ).accessToken;
     otherId = (await usersService.findByUsername(otherUsername)).id;
   });
 

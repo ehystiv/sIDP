@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
+import { QueryFailedError } from 'typeorm';
 import { AuthService } from './auth.service';
 import { UsersService } from '../users/users.service';
 import { SessionsService } from '../sessions/sessions.service';
@@ -16,7 +17,7 @@ import { CreateUserDto } from '../users/dto/create-user.dto';
 import { AuthDto } from './dto/auth.dto';
 import {
   LoginAttemptsService,
-  MAX_FAILED_LOGINS,
+  MAX_FAILED_LOGINS_PER_IP,
 } from './login-attempts.service';
 import { SigningKeysService } from './signing-keys.service';
 
@@ -131,42 +132,39 @@ describe('AuthService', () => {
       password: 'password123',
     };
 
-    it.each(['Username already exists', 'Email already exists'])(
-      'hides which field is taken (%s)',
-      async (message) => {
-        usersService.register.mockRejectedValue(
-          new BadRequestException(message),
-        );
+    it('registers the user without opening a session', async () => {
+      usersService.register.mockResolvedValue(mockUser);
 
-        await expect(service.signUp(dto)).rejects.toThrow(
-          new BadRequestException('Username or email not available'),
-        );
+      await expect(service.signUp(dto)).resolves.toBeUndefined();
+
+      expect(usersService.register).toHaveBeenCalledWith(dto);
+      expect(sessionsService.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a taken username', new BadRequestException('Username already exists')],
+      ['a taken email', new BadRequestException('Email already exists')],
+      [
+        'a unique violation',
+        new QueryFailedError('INSERT', [], { code: '23505' } as never),
+      ],
+    ])(
+      'answers %s like a success, after the same hashing work',
+      async (_case, error) => {
+        usersService.register.mockRejectedValue(error);
+        mockedArgon2.hash.mockResolvedValue('hash' as never);
+
+        await expect(service.signUp(dto)).resolves.toBeUndefined();
+
+        expect(mockedArgon2.hash).toHaveBeenCalledWith(dto.password);
         expect(sessionsService.create).not.toHaveBeenCalled();
       },
     );
 
-    it('registers the user, opens a session and returns tokens', async () => {
-      usersService.register.mockResolvedValue(mockUser);
+    it('propagates unexpected errors', async () => {
+      usersService.register.mockRejectedValue(new Error('db down'));
 
-      const result = await service.signUp(dto, client);
-
-      expect(usersService.register).toHaveBeenCalledWith(dto);
-      expect(sessionsService.create).toHaveBeenCalledWith('user-id', client);
-      expect(result).toEqual({
-        accessToken: 'token-15m',
-        refreshToken: 'token-7d',
-      });
-      expectTokensStored();
-    });
-
-    it('puts the session id in both tokens', async () => {
-      usersService.register.mockResolvedValue(mockUser);
-
-      await service.signUp(dto);
-
-      for (const [payload] of jwtService.signAsync.mock.calls) {
-        expect(payload).toMatchObject({ sub: 'user-id', sid: 'session-id' });
-      }
+      await expect(service.signUp(dto)).rejects.toThrow('db down');
     });
   });
 
@@ -189,20 +187,35 @@ describe('AuthService', () => {
       expect(sessionsService.create).not.toHaveBeenCalled();
     });
 
-    it('locks the username after too many failures, even with the right password', async () => {
+    it('locks the attacking IP after too many failures, even with the right password', async () => {
       usersService.findByUsername.mockResolvedValue(mockUser);
       mockedArgon2.verify.mockResolvedValue(false as never);
-      for (let i = 0; i < MAX_FAILED_LOGINS; i++) {
-        await expect(service.signIn(dto)).rejects.toThrow(
+      const attacker = { ip: '6.6.6.6' };
+      for (let i = 0; i < MAX_FAILED_LOGINS_PER_IP; i++) {
+        await expect(service.signIn(dto, attacker)).rejects.toThrow(
           UnauthorizedException,
         );
       }
 
       mockedArgon2.verify.mockResolvedValue(true as never);
-      await expect(service.signIn(dto)).rejects.toMatchObject({
+      await expect(service.signIn(dto, attacker)).rejects.toMatchObject({
         status: 429,
       });
       expect(sessionsService.create).not.toHaveBeenCalled();
+
+      // The owner, on another IP, is not locked out.
+      await expect(service.signIn(dto, client)).resolves.toBeDefined();
+    });
+
+    it('puts the session id in both tokens', async () => {
+      usersService.findByUsername.mockResolvedValue(mockUser);
+      mockedArgon2.verify.mockResolvedValue(true as never);
+
+      await service.signIn(dto, client);
+
+      for (const [payload] of jwtService.signAsync.mock.calls) {
+        expect(payload).toMatchObject({ sub: 'user-id', sid: 'session-id' });
+      }
     });
 
     it('opens a new session when credentials are valid', async () => {

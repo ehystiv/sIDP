@@ -11,6 +11,7 @@ import { UsersService } from 'src/users/users.service';
 import { User } from 'src/users/entities/user.entity';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
+import { QueryFailedError } from 'typeorm';
 import { ClientInfo, SessionsService } from 'src/sessions/sessions.service';
 import { Session } from 'src/sessions/entities/session.entity';
 import { AuthDto } from './dto/auth.dto';
@@ -39,26 +40,24 @@ export class AuthService {
     private keys: SigningKeysService,
   ) {}
 
-  async signUp(
-    createUserDto: CreateUserDto,
-    client: ClientInfo = {},
-  ): Promise<Tokens> {
-    // Public endpoint: one message for a taken username or email, so the
-    // response does not say which of the two already exists.
-    const newUser = await this.userService
-      .register(createUserDto)
-      .catch((error: unknown) => {
-        if (error instanceof BadRequestException) {
-          throw new BadRequestException('Username or email not available');
-        }
-        throw error;
-      });
-
-    return this.startSession(newUser, client);
+  /**
+   * Creates the account but returns nothing, and behaves the same when the
+   * username or email is already taken: the response must not tell a
+   * stranger which accounts exist. The new user then signs in.
+   */
+  async signUp(createUserDto: CreateUserDto): Promise<void> {
+    try {
+      await this.userService.register(createUserDto);
+    } catch (error: unknown) {
+      if (!isTakenError(error)) throw error;
+      // A successful signup hashes the password: do the same work so the
+      // response time does not reveal that the account exists.
+      await argon2.hash(createUserDto.password);
+    }
   }
 
   async signIn(data: AuthDto, client: ClientInfo = {}): Promise<Tokens> {
-    this.loginAttempts.assertNotLocked(data.username);
+    this.loginAttempts.assertNotLocked(data.username, client.ip);
 
     const user = await this.userService
       .findByUsername(data.username)
@@ -72,11 +71,11 @@ export class AuthService {
       .catch(() => false);
 
     if (!user || !passwordMatches) {
-      this.loginAttempts.recordFailure(data.username);
+      this.loginAttempts.recordFailure(data.username, client.ip);
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    this.loginAttempts.reset(data.username);
+    this.loginAttempts.recordSuccess(data.username, client.ip);
 
     return this.startSession(user, client);
   }
@@ -173,4 +172,13 @@ export class AuthService {
 
     return { accessToken, refreshToken };
   }
+}
+
+/** Username or email already in use (checked first, or caught by the DB). */
+function isTakenError(error: unknown): boolean {
+  return (
+    error instanceof BadRequestException ||
+    (error instanceof QueryFailedError &&
+      (error.driverError as { code?: string } | undefined)?.code === '23505')
+  );
 }

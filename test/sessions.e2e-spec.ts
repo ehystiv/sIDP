@@ -35,7 +35,7 @@ describe('Device sessions (e2e)', () => {
     await http()
       .post('/api/auth/signup')
       .send({ name: 'E2E Sessions', username, password })
-      .expect(201);
+      .expect(202);
   });
 
   afterAll(async () => {

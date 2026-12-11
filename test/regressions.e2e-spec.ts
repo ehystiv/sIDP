@@ -8,6 +8,7 @@ import { Repository } from 'typeorm';
 import { UsersService } from 'src/users/users.service';
 import { User } from 'src/users/entities/user.entity';
 import { RolesService } from 'src/roles/roles.service';
+import { signupAndSignIn } from './helpers';
 
 // Regression tests for bugs found during the code review.
 // Note: signup is throttled to 5 requests per minute; this file uses all 5.
@@ -47,16 +48,24 @@ describe('Regressions (e2e)', () => {
     userRepository = moduleFixture.get(getRepositoryToken(User));
     rolesService = moduleFixture.get(RolesService);
 
-    adminToken = (await signup(adminUsername)).body.accessToken;
+    adminToken = (
+      await signupAndSignIn(app, { username: adminUsername, password })
+    ).accessToken;
     const admin = await usersService.findByUsername(adminUsername);
     const adminRole =
       (await rolesService.findByName('admin')) ??
       (await rolesService.create({ name: 'admin' }));
     await rolesService.assignToUser(admin.id, adminRole.id);
 
-    userAToken = (await signup(userA, `${userA}@example.com`)).body.accessToken;
+    userAToken = (
+      await signupAndSignIn(app, {
+        username: userA,
+        password,
+        email: `${userA}@example.com`,
+      })
+    ).accessToken;
     userAId = (await usersService.findByUsername(userA)).id;
-    await signup(userB, `${userB}@example.com`);
+    await signup(userB, `${userB}@example.com`).expect(202);
   });
 
   afterAll(async () => {
@@ -81,8 +90,7 @@ describe('Regressions (e2e)', () => {
   });
 
   it('treats ?trashed=false as false', async () => {
-    const deleted = await signup(deletedUsername);
-    expect(deleted.status).toBe(201);
+    await signup(deletedUsername).expect(202);
     const { id } = await usersService.findByUsername(deletedUsername);
     await usersService.remove(id);
 
@@ -96,8 +104,10 @@ describe('Regressions (e2e)', () => {
     );
   });
 
-  it('rejects signup with the username of a soft-deleted user with 400 (was 500)', async () => {
-    await signup(deletedUsername).expect(400);
+  it('answers a signup with the username of a soft-deleted user like any other (was 500)', async () => {
+    const before = await userRepository.count({ withDeleted: true });
+    await signup(deletedUsername).expect(202);
+    expect(await userRepository.count({ withDeleted: true })).toBe(before);
   });
 
   it('returns 400 for a malformed id (was 500 from Postgres)', async () => {
