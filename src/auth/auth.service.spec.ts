@@ -7,6 +7,13 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
+import { AuthService } from './auth.service';
+import { UsersService } from '../users/users.service';
+import { SessionsService } from '../sessions/sessions.service';
+import { Session } from '../sessions/entities/session.entity';
+import { User } from '../users/entities/user.entity';
+import { CreateUserDto } from '../users/dto/create-user.dto';
+import { AuthDto } from './dto/auth.dto';
 
 jest.mock('argon2', () => ({
   hash: jest.fn(),
@@ -14,15 +21,11 @@ jest.mock('argon2', () => ({
 }));
 
 const mockedArgon2 = argon2 as jest.Mocked<typeof argon2>;
-import { AuthService } from './auth.service';
-import { UsersService } from '../users/users.service';
-import { User } from '../users/entities/user.entity';
-import { CreateUserDto } from '../users/dto/create-user.dto';
-import { AuthDto } from './dto/auth.dto';
 
 describe('AuthService', () => {
   let service: AuthService;
   let usersService: jest.Mocked<UsersService>;
+  let sessionsService: jest.Mocked<SessionsService>;
   let jwtService: jest.Mocked<JwtService>;
 
   const mockUser: User = {
@@ -31,12 +34,14 @@ describe('AuthService', () => {
     username: 'johndoe',
     email: null,
     password: 'hashed-password',
-    refreshToken: 'hashed-refresh-token',
     createdAt: new Date(),
     updatedAt: new Date(),
     deletedAt: null,
     roles: [],
   };
+  const session = { id: 'session-id', refreshTokenHash: 'old' } as Session;
+  const client = { userAgent: 'jest', ip: '127.0.0.1' };
+  const refreshExp = 1_900_000_000;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -48,14 +53,23 @@ describe('AuthService', () => {
             register: jest.fn(),
             findByUsername: jest.fn(),
             findOne: jest.fn(),
-            updateRefreshToken: jest.fn(),
+            findOneWithRoles: jest.fn(),
+          },
+        },
+        {
+          provide: SessionsService,
+          useValue: {
+            create: jest.fn(),
+            storeRefreshToken: jest.fn(),
+            verifyRefreshToken: jest.fn(),
+            revoke: jest.fn(),
+            revokeAllForUser: jest.fn(),
+            listActive: jest.fn(),
           },
         },
         {
           provide: JwtService,
-          useValue: {
-            signAsync: jest.fn(),
-          },
+          useValue: { signAsync: jest.fn(), decode: jest.fn() },
         },
         {
           provide: ConfigService,
@@ -72,22 +86,28 @@ describe('AuthService', () => {
       ],
     }).compile();
 
-    service = module.get<AuthService>(AuthService);
+    service = module.get(AuthService);
     usersService = module.get(UsersService);
+    sessionsService = module.get(SessionsService);
     jwtService = module.get(JwtService);
 
     jwtService.signAsync.mockImplementation((payload, options) =>
       Promise.resolve(`token-${(options as { expiresIn: string }).expiresIn}`),
     );
+    jwtService.decode.mockReturnValue({ exp: refreshExp });
+    sessionsService.create.mockResolvedValue(session);
   });
 
   afterEach(() => {
     jest.clearAllMocks();
   });
 
-  it('should be defined', () => {
-    expect(service).toBeDefined();
-  });
+  const expectTokensStored = () =>
+    expect(sessionsService.storeRefreshToken).toHaveBeenCalledWith(
+      session,
+      'token-7d',
+      new Date(refreshExp * 1000),
+    );
 
   describe('signUp', () => {
     const dto: CreateUserDto = {
@@ -102,29 +122,31 @@ describe('AuthService', () => {
       );
 
       await expect(service.signUp(dto)).rejects.toThrow(BadRequestException);
-      expect(usersService.updateRefreshToken).not.toHaveBeenCalled();
+      expect(sessionsService.create).not.toHaveBeenCalled();
     });
 
-    it('registers the user and returns tokens', async () => {
+    it('registers the user, opens a session and returns tokens', async () => {
       usersService.register.mockResolvedValue(mockUser);
-      mockedArgon2.hash.mockResolvedValue('hashed-refresh' as never);
-      usersService.updateRefreshToken.mockResolvedValue({
-        affected: 1,
-        raw: [],
-        generatedMaps: [],
-      });
 
-      const result = await service.signUp(dto);
+      const result = await service.signUp(dto, client);
 
       expect(usersService.register).toHaveBeenCalledWith(dto);
+      expect(sessionsService.create).toHaveBeenCalledWith('user-id', client);
       expect(result).toEqual({
         accessToken: 'token-15m',
         refreshToken: 'token-7d',
       });
-      expect(usersService.updateRefreshToken).toHaveBeenCalledWith(
-        mockUser.id,
-        'hashed-refresh',
-      );
+      expectTokensStored();
+    });
+
+    it('puts the session id in both tokens', async () => {
+      usersService.register.mockResolvedValue(mockUser);
+
+      await service.signUp(dto);
+
+      for (const [payload] of jwtService.signAsync.mock.calls) {
+        expect(payload).toMatchObject({ sub: 'user-id', sid: 'session-id' });
+      }
     });
   });
 
@@ -136,6 +158,7 @@ describe('AuthService', () => {
       mockedArgon2.verify.mockResolvedValue(false as never);
 
       await expect(service.signIn(dto)).rejects.toThrow(UnauthorizedException);
+      expect(mockedArgon2.verify).toHaveBeenCalled();
     });
 
     it('throws UnauthorizedException when the password does not match', async () => {
@@ -143,96 +166,95 @@ describe('AuthService', () => {
       mockedArgon2.verify.mockResolvedValue(false as never);
 
       await expect(service.signIn(dto)).rejects.toThrow(UnauthorizedException);
+      expect(sessionsService.create).not.toHaveBeenCalled();
     });
 
-    it('returns tokens when credentials are valid', async () => {
+    it('opens a new session when credentials are valid', async () => {
       usersService.findByUsername.mockResolvedValue(mockUser);
       mockedArgon2.verify.mockResolvedValue(true as never);
-      mockedArgon2.hash.mockResolvedValue('hashed-refresh' as never);
-      usersService.updateRefreshToken.mockResolvedValue({
-        affected: 1,
-        raw: [],
-        generatedMaps: [],
-      });
 
-      const result = await service.signIn(dto);
+      const result = await service.signIn(dto, client);
 
       expect(result).toEqual({
         accessToken: 'token-15m',
         refreshToken: 'token-7d',
       });
-      expect(usersService.updateRefreshToken).toHaveBeenCalledWith(
-        mockUser.id,
-        'hashed-refresh',
-      );
+      expect(sessionsService.create).toHaveBeenCalledWith('user-id', client);
+      expectTokensStored();
     });
   });
 
   describe('logout', () => {
-    it('clears the stored refresh token', async () => {
-      usersService.updateRefreshToken.mockResolvedValue({
-        affected: 1,
-        raw: [],
-        generatedMaps: [],
-      });
+    it('revokes only the current session', async () => {
+      await service.logout('user-id', 'session-id');
 
-      await service.logout('user-id');
-
-      expect(usersService.updateRefreshToken).toHaveBeenCalledWith(
+      expect(sessionsService.revoke).toHaveBeenCalledWith(
+        'session-id',
         'user-id',
-        null,
       );
+      expect(sessionsService.revokeAllForUser).not.toHaveBeenCalled();
     });
   });
 
   describe('refreshTokens', () => {
-    it('throws ForbiddenException when the user cannot be found', async () => {
+    it.each(['invalid', 'reused'] as const)(
+      'throws ForbiddenException when the token is %s',
+      async (status) => {
+        sessionsService.verifyRefreshToken.mockResolvedValue({ status });
+
+        await expect(
+          service.refreshTokens('user-id', 'session-id', 'refresh-token'),
+        ).rejects.toThrow(ForbiddenException);
+        expect(sessionsService.storeRefreshToken).not.toHaveBeenCalled();
+      },
+    );
+
+    it('throws ForbiddenException when the user no longer exists', async () => {
+      sessionsService.verifyRefreshToken.mockResolvedValue({
+        status: 'ok',
+        session,
+      });
       usersService.findOne.mockRejectedValue(new Error('not found'));
 
       await expect(
-        service.refreshTokens('user-id', 'refresh-token'),
+        service.refreshTokens('user-id', 'session-id', 'refresh-token'),
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('throws ForbiddenException when the user has no stored refresh token', async () => {
-      usersService.findOne.mockResolvedValue({
-        ...mockUser,
-        refreshToken: null,
+    it('rotates the refresh token of the same session', async () => {
+      sessionsService.verifyRefreshToken.mockResolvedValue({
+        status: 'ok',
+        session,
       });
-
-      await expect(
-        service.refreshTokens('user-id', 'refresh-token'),
-      ).rejects.toThrow(ForbiddenException);
-    });
-
-    it('throws ForbiddenException when the refresh token does not match', async () => {
       usersService.findOne.mockResolvedValue(mockUser);
-      mockedArgon2.verify.mockResolvedValue(false as never);
 
-      await expect(
-        service.refreshTokens('user-id', 'refresh-token'),
-      ).rejects.toThrow(ForbiddenException);
-    });
+      const result = await service.refreshTokens(
+        'user-id',
+        'session-id',
+        'refresh-token',
+      );
 
-    it('returns new tokens when the refresh token matches', async () => {
-      usersService.findOne.mockResolvedValue(mockUser);
-      mockedArgon2.verify.mockResolvedValue(true as never);
-      mockedArgon2.hash.mockResolvedValue('hashed-refresh' as never);
-      usersService.updateRefreshToken.mockResolvedValue({
-        affected: 1,
-        raw: [],
-        generatedMaps: [],
-      });
-
-      const result = await service.refreshTokens('user-id', 'refresh-token');
-
+      expect(sessionsService.verifyRefreshToken).toHaveBeenCalledWith(
+        'session-id',
+        'user-id',
+        'refresh-token',
+      );
+      expect(sessionsService.create).not.toHaveBeenCalled();
       expect(result).toEqual({
         accessToken: 'token-15m',
         refreshToken: 'token-7d',
       });
-      expect(usersService.updateRefreshToken).toHaveBeenCalledWith(
-        mockUser.id,
-        'hashed-refresh',
+      expectTokensStored();
+    });
+  });
+
+  describe('sessions', () => {
+    it('revokes every other session', async () => {
+      await service.revokeOtherSessions('user-id', 'session-id');
+
+      expect(sessionsService.revokeAllForUser).toHaveBeenCalledWith(
+        'user-id',
+        'session-id',
       );
     });
   });

@@ -10,7 +10,10 @@ import { UsersService } from 'src/users/users.service';
 import { User } from 'src/users/entities/user.entity';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
+import { ClientInfo, SessionsService } from 'src/sessions/sessions.service';
+import { Session } from 'src/sessions/entities/session.entity';
 import { AuthDto } from './dto/auth.dto';
+import { JwtPayload } from './jwt-payload.type';
 
 type Tokens = {
   accessToken: string;
@@ -26,17 +29,21 @@ const DUMMY_PASSWORD_HASH =
 export class AuthService {
   constructor(
     private userService: UsersService,
+    private sessionsService: SessionsService,
     private jwtService: JwtService,
     private config: ConfigService,
   ) {}
 
-  async signUp(createUserDto: CreateUserDto): Promise<Tokens> {
+  async signUp(
+    createUserDto: CreateUserDto,
+    client: ClientInfo = {},
+  ): Promise<Tokens> {
     const newUser = await this.userService.register(createUserDto);
 
-    return this.issueTokens(newUser);
+    return this.startSession(newUser, client);
   }
 
-  async signIn(data: AuthDto): Promise<Tokens> {
+  async signIn(data: AuthDto, client: ClientInfo = {}): Promise<Tokens> {
     const user = await this.userService
       .findByUsername(data.username)
       .catch(() => null);
@@ -51,81 +58,95 @@ export class AuthService {
     if (!user || !passwordMatches)
       throw new UnauthorizedException('Invalid credentials');
 
-    return this.issueTokens(user);
+    return this.startSession(user, client);
   }
 
   async me(userId: string): Promise<User> {
     return this.userService.findOneWithRoles(userId);
   }
 
-  async logout(userId: string): Promise<void> {
-    await this.userService.updateRefreshToken(userId, null);
+  /** Signs out the current device only. */
+  async logout(userId: string, sessionId: string): Promise<void> {
+    await this.sessionsService.revoke(sessionId, userId);
   }
 
-  async refreshTokens(userId: string, refreshToken: string): Promise<Tokens> {
+  async refreshTokens(
+    userId: string,
+    sessionId: string,
+    refreshToken: string,
+  ): Promise<Tokens> {
+    const result = await this.sessionsService.verifyRefreshToken(
+      sessionId,
+      userId,
+      refreshToken,
+    );
+    if (result.status !== 'ok') throw new ForbiddenException('Access Denied');
+
+    // The user may have been soft-deleted since the session started.
     const user = await this.userService.findOne(userId).catch(() => null);
+    if (!user) throw new ForbiddenException('Access Denied');
 
-    if (!user?.refreshToken) throw new ForbiddenException('Access Denied');
-
-    const refreshTokenMatches = await argon2
-      .verify(user.refreshToken, refreshToken)
-      .catch(() => false);
-
-    if (!refreshTokenMatches) throw new ForbiddenException('Access Denied');
-
-    return this.issueTokens(user);
+    return this.issueTokens(user, result.session);
   }
 
-  private async issueTokens(user: Pick<User, 'id' | 'username'>) {
-    const tokens = await this.getTokens(user.id, user.username);
-    await this.updateRefreshToken(user.id, tokens.refreshToken);
-    return tokens;
+  listSessions(userId: string): Promise<Session[]> {
+    return this.sessionsService.listActive(userId);
   }
 
-  private hashData(data: string): Promise<string> {
-    return argon2.hash(data);
+  revokeSession(userId: string, sessionId: string): Promise<boolean> {
+    return this.sessionsService.revoke(sessionId, userId);
   }
 
-  private async getTokens(userId: string, username: string): Promise<Tokens> {
-    const accessTtl = this.config.get<string>(
-      'jwt.accessTtl',
-    ) as JwtSignOptions['expiresIn'];
-    const refreshTtl = this.config.get<string>(
-      'jwt.refreshTtl',
-    ) as JwtSignOptions['expiresIn'];
+  /** Signs out every other device, keeping the current one. */
+  async revokeOtherSessions(userId: string, currentSessionId: string) {
+    await this.sessionsService.revokeAllForUser(userId, currentSessionId);
+  }
+
+  private async startSession(
+    user: Pick<User, 'id' | 'username'>,
+    client: ClientInfo,
+  ): Promise<Tokens> {
+    const session = await this.sessionsService.create(user.id, client);
+    return this.issueTokens(user, session);
+  }
+
+  /** Signs a new token pair for the session and rotates its refresh token. */
+  private async issueTokens(
+    user: Pick<User, 'id' | 'username'>,
+    session: Pick<Session, 'id' | 'refreshTokenHash'>,
+  ): Promise<Tokens> {
+    const payload: JwtPayload = {
+      sub: user.id,
+      username: user.username,
+      sid: session.id,
+    };
+
     const [accessToken, refreshToken] = await Promise.all([
+      this.jwtService.signAsync(payload, {
+        secret: this.config.get<string>('jwt.secret'),
+        expiresIn: this.config.get<string>(
+          'jwt.accessTtl',
+        ) as JwtSignOptions['expiresIn'],
+      }),
       this.jwtService.signAsync(
-        {
-          sub: userId,
-          username,
-        },
-        {
-          secret: this.config.get<string>('jwt.secret'),
-          expiresIn: accessTtl,
-        },
-      ),
-      this.jwtService.signAsync(
-        {
-          sub: userId,
-          username,
-          // Unique id so two refresh tokens issued in the same second differ.
-          jti: randomUUID(),
-        },
+        // Unique id so two refresh tokens issued in the same second differ.
+        { ...payload, jti: randomUUID() },
         {
           secret: this.config.get<string>('jwt.refresh_secret'),
-          expiresIn: refreshTtl,
+          expiresIn: this.config.get<string>(
+            'jwt.refreshTtl',
+          ) as JwtSignOptions['expiresIn'],
         },
       ),
     ]);
 
-    return { accessToken, refreshToken };
-  }
+    const { exp } = this.jwtService.decode<{ exp: number }>(refreshToken);
+    await this.sessionsService.storeRefreshToken(
+      session,
+      refreshToken,
+      new Date(exp * 1000),
+    );
 
-  private async updateRefreshToken(
-    userId: string,
-    refreshToken: string,
-  ): Promise<void> {
-    const hashedRefreshToken = await this.hashData(refreshToken);
-    await this.userService.updateRefreshToken(userId, hashedRefreshToken);
+    return { accessToken, refreshToken };
   }
 }

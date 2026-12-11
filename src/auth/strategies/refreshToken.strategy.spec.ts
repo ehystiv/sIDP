@@ -17,7 +17,7 @@ describe('RefreshTokenStrategy', () => {
     const req = {
       headers: { authorization: 'Bearer raw-refresh-token' },
     } as unknown as Request;
-    const payload = { sub: 'user-id', username: 'johndoe' };
+    const payload = { sub: 'user-id', username: 'johndoe', sid: 'sid' };
 
     const result = strategy.validate(req, payload);
 
@@ -31,7 +31,7 @@ describe('RefreshTokenStrategy', () => {
     const req = {
       headers: { authorization: 'bearer raw-refresh-token' },
     } as unknown as Request;
-    const payload = { sub: 'user-id', username: 'johndoe' };
+    const payload = { sub: 'user-id', username: 'johndoe', sid: 'sid' };
 
     expect(strategy.validate(req, payload)).toEqual({
       ...payload,
@@ -41,7 +41,7 @@ describe('RefreshTokenStrategy', () => {
 
   it('returns undefined refreshToken when the header is missing', () => {
     const req = { headers: {} } as unknown as Request;
-    const payload = { sub: 'user-id', username: 'johndoe' };
+    const payload = { sub: 'user-id', username: 'johndoe', sid: 'sid' };
 
     const result = strategy.validate(req, payload);
 

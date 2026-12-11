@@ -4,6 +4,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as argon2 from 'argon2';
 import { UsersService } from './users.service';
+import { SessionsService } from '../sessions/sessions.service';
 import { User } from './entities/user.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 
@@ -17,6 +18,7 @@ const mockedArgon2 = argon2 as jest.Mocked<typeof argon2>;
 describe('UsersService', () => {
   let service: UsersService;
   let repository: jest.Mocked<Repository<User>>;
+  let sessionsService: jest.Mocked<SessionsService>;
 
   const mockUser: User = {
     id: 'user-id',
@@ -24,7 +26,6 @@ describe('UsersService', () => {
     username: 'johndoe',
     email: null,
     password: 'hashed-password',
-    refreshToken: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     deletedAt: null,
@@ -51,10 +52,15 @@ describe('UsersService', () => {
             delete: jest.fn(),
           },
         },
+        {
+          provide: SessionsService,
+          useValue: { revokeAllForUser: jest.fn() },
+        },
       ],
     }).compile();
 
     service = module.get<UsersService>(UsersService);
+    sessionsService = module.get(SessionsService);
     repository = module.get(getRepositoryToken(User));
   });
 
@@ -277,7 +283,7 @@ describe('UsersService', () => {
       expect(repository.update).not.toHaveBeenCalled();
     });
 
-    it('hashes the new password and clears the refresh token', async () => {
+    it('hashes the new password and signs out every device', async () => {
       repository.findOneBy.mockResolvedValue(mockUser);
       mockedArgon2.verify.mockResolvedValue(true as never);
       mockedArgon2.hash.mockResolvedValue('new-hashed-password' as never);
@@ -292,40 +298,9 @@ describe('UsersService', () => {
       expect(mockedArgon2.hash).toHaveBeenCalledWith(dto.newPassword);
       expect(repository.update).toHaveBeenCalledWith(
         { id: 'user-id' },
-        { password: 'new-hashed-password', refreshToken: null },
+        { password: 'new-hashed-password' },
       );
-    });
-  });
-
-  describe('updateRefreshToken', () => {
-    it('updates the stored refresh token', async () => {
-      repository.update.mockResolvedValue({
-        affected: 1,
-        raw: [],
-        generatedMaps: [],
-      });
-
-      await service.updateRefreshToken('user-id', 'hashed-token');
-
-      expect(repository.update).toHaveBeenCalledWith(
-        { id: 'user-id' },
-        { refreshToken: 'hashed-token' },
-      );
-    });
-
-    it('clears the refresh token when given null', async () => {
-      repository.update.mockResolvedValue({
-        affected: 1,
-        raw: [],
-        generatedMaps: [],
-      });
-
-      await service.updateRefreshToken('user-id', null);
-
-      expect(repository.update).toHaveBeenCalledWith(
-        { id: 'user-id' },
-        { refreshToken: null },
-      );
+      expect(sessionsService.revokeAllForUser).toHaveBeenCalledWith('user-id');
     });
   });
 
@@ -342,10 +317,7 @@ describe('UsersService', () => {
       expect(repository.softDelete).toHaveBeenCalledWith({
         id: 'user-id',
       });
-      expect(repository.update).toHaveBeenCalledWith(
-        { id: 'user-id' },
-        { refreshToken: null },
-      );
+      expect(sessionsService.revokeAllForUser).toHaveBeenCalledWith('user-id');
       expect(result).toBe(true);
     });
 

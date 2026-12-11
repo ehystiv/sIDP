@@ -2,6 +2,7 @@ import { join } from 'path';
 import { DataSourceOptions } from 'typeorm';
 import { Role } from 'src/roles/entities/role.entity';
 import { User } from 'src/users/entities/user.entity';
+import { Session } from 'src/sessions/entities/session.entity';
 
 /**
  * Parses CORS_ORIGIN. Unset or empty disables CORS (the SPA is served from
@@ -44,7 +45,7 @@ export function buildDataSourceOptions(
     username: env.DATABASE_USERNAME,
     password: env.DATABASE_PASSWORD,
     database: env.DATABASE_NAME,
-    entities: [User, Role],
+    entities: [User, Role, Session],
     // Works both from `src` (ts-node) and from the compiled `dist` folder.
     migrations: [join(__dirname, '..', 'migrations', '*.{ts,js}')],
     synchronize: env.DATABASE_SYNCHRONIZE === 'true',
