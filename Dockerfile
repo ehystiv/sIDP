@@ -3,7 +3,7 @@
 ###################
 # Node 24 is the current LTS line. Odd majors (25, 27, ...) are short-lived
 # "Current" releases, and Node 25+ no longer bundles corepack.
-FROM node:24-alpine AS build
+FROM node:25-alpine AS build
 
 # corepack reads the pnpm version from "packageManager" in package.json.
 # Installing it from npm keeps this working on Node versions that no longer
@@ -37,7 +37,7 @@ RUN pnpm prune --prod
 ###################
 # PRODUCTION
 ###################
-FROM node:24-alpine AS production
+FROM node:25-alpine AS production
 
 ENV NODE_ENV=production
 
