@@ -3,51 +3,45 @@ import api from '../api/client';
 import { decodeJwtPayload } from '../lib/jwt';
 import type { Tokens } from '../types';
 
-// Tokens live in localStorage, which is readable by any script on the page
-// (XSS exposure). Moving the refresh token to an httpOnly cookie would close
-// this gap but requires cookie-based backend endpoints; tracked as a
-// follow-up, not done here.
-const STORAGE_KEY = 'sidp.tokens';
+// Only the short-lived access token lives in localStorage (shared by all
+// tabs). The refresh token stays in an httpOnly cookie that page scripts,
+// and so an XSS payload, cannot read; the browser sends it to /api/auth only.
+const STORAGE_KEY = 'sidp.accessToken';
+// Before the cookie, both tokens were stored here: remove the old refresh token.
+localStorage.removeItem('sidp.tokens');
 
 interface AuthState {
   accessToken: string | null;
-  refreshToken: string | null;
   userId: string | null;
   username: string | null;
 }
 
-function buildState(tokens: Tokens | null): AuthState {
-  if (!tokens) {
-    return { accessToken: null, refreshToken: null, userId: null, username: null };
-  }
-  const payload = decodeJwtPayload(tokens.accessToken);
+function buildState(accessToken: string | null): AuthState {
+  const payload = accessToken ? decodeJwtPayload(accessToken) : null;
   return {
-    accessToken: tokens.accessToken,
-    refreshToken: tokens.refreshToken,
+    accessToken,
     userId: payload?.sub ?? null,
     username: payload?.username ?? null,
   };
 }
 
-export function loadTokens(): Tokens | null {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  return raw ? (JSON.parse(raw) as Tokens) : null;
+export function loadAccessToken(): string | null {
+  return localStorage.getItem(STORAGE_KEY);
 }
 
-export const authState = reactive<AuthState>(buildState(loadTokens()));
+export const authState = reactive<AuthState>(buildState(loadAccessToken()));
 
-// Keep every open tab on the same tokens: when one tab refreshes, the others
-// pick up the new pair instead of replaying the old refresh token (which the
-// backend would refuse, and treat as theft if it were older).
+// Keep every open tab on the same access token: when one tab refreshes, the
+// others pick it up.
 window.addEventListener('storage', (event) => {
   if (event.key === STORAGE_KEY) {
-    Object.assign(authState, buildState(loadTokens()));
+    Object.assign(authState, buildState(loadAccessToken()));
   }
 });
 
-export function setTokens(tokens: Tokens) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(tokens));
-  Object.assign(authState, buildState(tokens));
+export function setTokens(tokens: Pick<Tokens, 'accessToken'>) {
+  localStorage.setItem(STORAGE_KEY, tokens.accessToken);
+  Object.assign(authState, buildState(tokens.accessToken));
 }
 
 export function clearTokens() {
@@ -62,7 +56,7 @@ export async function login(username: string, password: string) {
 
 export async function logout() {
   try {
-    await api.get('/auth/logout');
+    await api.post('/auth/logout');
   } finally {
     clearTokens();
   }

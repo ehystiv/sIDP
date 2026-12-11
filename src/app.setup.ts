@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 import { requestIdMiddleware } from './common/middleware/request-id.middleware';
@@ -36,6 +37,8 @@ export function configureApp(app: INestApplication): INestApplication {
 
   app.use(requestIdMiddleware);
   app.use(helmet());
+  // Parses the httpOnly refresh token cookie (see auth/refresh-cookie.ts).
+  app.use(cookieParser());
 
   const corsOrigin = config.get<string[] | false>('app.corsOrigin');
   if (corsOrigin) {

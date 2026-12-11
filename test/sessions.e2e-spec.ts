@@ -62,9 +62,9 @@ describe('Device sessions (e2e)', () => {
     ).toHaveLength(1);
 
     await http()
-      .get('/api/auth/logout')
+      .post('/api/auth/logout')
       .set(auth(laptop.accessToken))
-      .expect(200);
+      .expect(204);
 
     // The laptop's access token stops working at once, not after 15 minutes.
     await http().get('/api/auth/me').set(auth(laptop.accessToken)).expect(401);

@@ -1,5 +1,6 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { Request } from 'express';
+import { ConfigService } from '@nestjs/config';
+import { Request, Response } from 'express';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -20,7 +21,23 @@ describe('AuthController', () => {
     user: { sub: 'user-id', username: 'johndoe', sid: 'session-id' },
   } as unknown as IDPRequest;
 
-  const tokens = { accessToken: 'access-token', refreshToken: 'refresh-token' };
+  // A refresh token whose payload says exp = 2_000_000_000.
+  const refreshJwt = `x.${Buffer.from(JSON.stringify({ exp: 2_000_000_000 })).toString('base64url')}.y`;
+  const tokens = { accessToken: 'access-token', refreshToken: refreshJwt };
+  const res = { cookie: jest.fn(), clearCookie: jest.fn() };
+  const httpRes = res as unknown as Response;
+  const expectRefreshCookie = () =>
+    expect(res.cookie).toHaveBeenCalledWith(
+      'sidp_refresh',
+      refreshJwt,
+      expect.objectContaining({
+        httpOnly: true,
+        secure: true,
+        sameSite: 'strict',
+        path: '/api/auth',
+        expires: new Date(2_000_000_000 * 1000),
+      }),
+    );
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -37,6 +54,10 @@ describe('AuthController', () => {
             revokeSession: jest.fn(),
             revokeOtherSessions: jest.fn(),
           },
+        },
+        {
+          provide: ConfigService,
+          useValue: { get: (_key: string, fallback: unknown) => fallback },
         },
       ],
     })
@@ -65,13 +86,14 @@ describe('AuthController', () => {
       };
       service.signUp.mockResolvedValue(tokens);
 
-      const result = await controller.signup(dto, httpReq);
+      const result = await controller.signup(dto, httpReq, httpRes);
 
       expect(service.signUp).toHaveBeenCalledWith(dto, {
         userAgent: 'jest',
         ip: '127.0.0.1',
       });
       expect(result).toEqual(tokens);
+      expectRefreshCookie();
     });
   });
 
@@ -80,13 +102,14 @@ describe('AuthController', () => {
       const dto: AuthDto = { username: 'johndoe', password: 'password123' };
       service.signIn.mockResolvedValue(tokens);
 
-      const result = await controller.signin(dto, httpReq);
+      const result = await controller.signin(dto, httpReq, httpRes);
 
       expect(service.signIn).toHaveBeenCalledWith(dto, {
         userAgent: 'jest',
         ip: '127.0.0.1',
       });
       expect(result).toEqual(tokens);
+      expectRefreshCookie();
     });
   });
 
@@ -102,7 +125,7 @@ describe('AuthController', () => {
         },
       } as unknown as IDPRequest;
 
-      const result = await controller.refreshTokens(req);
+      const result = await controller.refreshTokens(req, httpRes);
 
       expect(service.refreshTokens).toHaveBeenCalledWith(
         'user-id',
@@ -110,15 +133,18 @@ describe('AuthController', () => {
         'raw-token',
       );
       expect(result).toEqual(tokens);
+      expectRefreshCookie();
     });
   });
 
-  it('rejects a refresh request without a raw refresh token', () => {
+  it('rejects a refresh request without a raw refresh token', async () => {
     const req = {
       user: { sub: 'user-id', username: 'johndoe' },
     } as unknown as IDPRequest;
 
-    expect(() => controller.refreshTokens(req)).toThrow(ForbiddenException);
+    await expect(controller.refreshTokens(req, httpRes)).rejects.toThrow(
+      ForbiddenException,
+    );
     expect(service.refreshTokens).not.toHaveBeenCalled();
   });
 
@@ -126,9 +152,13 @@ describe('AuthController', () => {
     it('signs out the current session', async () => {
       service.logout.mockResolvedValue(undefined);
 
-      await controller.logout(userReq);
+      await controller.logout(userReq, httpRes);
 
       expect(service.logout).toHaveBeenCalledWith('user-id', 'session-id');
+      expect(res.clearCookie).toHaveBeenCalledWith(
+        'sidp_refresh',
+        expect.objectContaining({ path: '/api/auth', httpOnly: true }),
+      );
     });
   });
 

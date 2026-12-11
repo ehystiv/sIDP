@@ -26,6 +26,7 @@ import { RolesModule } from './roles/roles.module';
         TRUST_PROXY: Joi.string().allow('').optional(),
         SIGNUP_ENABLED: Joi.boolean().default(false),
         SWAGGER_ENABLED: Joi.boolean().empty('').optional(),
+        REFRESH_COOKIE_SECURE: Joi.boolean().default(true),
         DATABASE_HOST: Joi.string().required(),
         DATABASE_PORT: Joi.number().default(5432),
         DATABASE_NAME: Joi.string().required(),

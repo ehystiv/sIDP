@@ -24,3 +24,15 @@ describe('CreateUserDto', () => {
     ]);
   });
 });
+
+describe('CreateUserDto username', () => {
+  it('is trimmed and lowercased', () => {
+    const dto = plainToInstance(CreateUserDto, {
+      name: 'John',
+      username: '  JohnDoe ',
+      password: 'Str0ng!Pass',
+    });
+
+    expect(dto.username).toBe('johndoe');
+  });
+});
