@@ -32,6 +32,19 @@ export function parseTrustProxy(
 }
 
 /**
+ * Swagger UI is on by default, except in production, where it would publish
+ * the full API map to anyone. SWAGGER_ENABLED=true|false overrides both.
+ */
+export function parseSwaggerEnabled(
+  value: string | undefined,
+  nodeEnv: string | undefined,
+): boolean {
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return nodeEnv !== 'production';
+}
+
+/**
  * TypeORM connection options shared by the Nest app and the TypeORM CLI
  * (`src/config/data-source.ts`), so the two never drift apart.
  */
@@ -59,10 +72,19 @@ export default () => ({
     host: process.env.HOST || '0.0.0.0',
     corsOrigin: parseCorsOrigin(process.env.CORS_ORIGIN),
     trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+    signupEnabled: process.env.SIGNUP_ENABLED === 'true',
+    swaggerEnabled: parseSwaggerEnabled(
+      process.env.SWAGGER_ENABLED,
+      process.env.NODE_ENV,
+    ),
   },
   database: buildDataSourceOptions(process.env),
   jwt: {
-    secret: process.env.JWT_SECRET,
+    // PEM of the key that signs access tokens (or a path to it).
+    privateKey: process.env.JWT_PRIVATE_KEY || undefined,
+    privateKeyFile: process.env.JWT_PRIVATE_KEY_FILE || undefined,
+    issuer: process.env.JWT_ISSUER || 'sidp',
+    audience: process.env.JWT_AUDIENCE || 'sidp',
     refresh_secret: process.env.JWT_REFRESH_SECRET,
     accessTtl: process.env.JWT_ACCESS_TTL || '15m',
     refreshTtl: process.env.JWT_REFRESH_TTL || '7d',

@@ -14,6 +14,11 @@ import { Session } from '../sessions/entities/session.entity';
 import { User } from '../users/entities/user.entity';
 import { CreateUserDto } from '../users/dto/create-user.dto';
 import { AuthDto } from './dto/auth.dto';
+import {
+  LoginAttemptsService,
+  MAX_FAILED_LOGINS,
+} from './login-attempts.service';
+import { SigningKeysService } from './signing-keys.service';
 
 jest.mock('argon2', () => ({
   hash: jest.fn(),
@@ -47,6 +52,7 @@ describe('AuthService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
+        LoginAttemptsService,
         {
           provide: UsersService,
           useValue: {
@@ -68,6 +74,16 @@ describe('AuthService', () => {
           },
         },
         {
+          provide: SigningKeysService,
+          useValue: {
+            privateKey: 'private-key',
+            algorithm: 'ES256',
+            kid: 'kid',
+            issuer: 'sidp',
+            audience: 'sidp',
+          },
+        },
+        {
           provide: JwtService,
           useValue: { signAsync: jest.fn(), decode: jest.fn() },
         },
@@ -75,7 +91,6 @@ describe('AuthService', () => {
           provide: ConfigService,
           useValue: {
             get: jest.fn((key: string) => {
-              if (key === 'jwt.secret') return 'access-secret';
               if (key === 'jwt.refresh_secret') return 'refresh-secret';
               if (key === 'jwt.accessTtl') return '15m';
               if (key === 'jwt.refreshTtl') return '7d';
@@ -116,14 +131,19 @@ describe('AuthService', () => {
       password: 'password123',
     };
 
-    it('propagates errors from user registration', async () => {
-      usersService.register.mockRejectedValue(
-        new BadRequestException('Username already exists'),
-      );
+    it.each(['Username already exists', 'Email already exists'])(
+      'hides which field is taken (%s)',
+      async (message) => {
+        usersService.register.mockRejectedValue(
+          new BadRequestException(message),
+        );
 
-      await expect(service.signUp(dto)).rejects.toThrow(BadRequestException);
-      expect(sessionsService.create).not.toHaveBeenCalled();
-    });
+        await expect(service.signUp(dto)).rejects.toThrow(
+          new BadRequestException('Username or email not available'),
+        );
+        expect(sessionsService.create).not.toHaveBeenCalled();
+      },
+    );
 
     it('registers the user, opens a session and returns tokens', async () => {
       usersService.register.mockResolvedValue(mockUser);
@@ -166,6 +186,22 @@ describe('AuthService', () => {
       mockedArgon2.verify.mockResolvedValue(false as never);
 
       await expect(service.signIn(dto)).rejects.toThrow(UnauthorizedException);
+      expect(sessionsService.create).not.toHaveBeenCalled();
+    });
+
+    it('locks the username after too many failures, even with the right password', async () => {
+      usersService.findByUsername.mockResolvedValue(mockUser);
+      mockedArgon2.verify.mockResolvedValue(false as never);
+      for (let i = 0; i < MAX_FAILED_LOGINS; i++) {
+        await expect(service.signIn(dto)).rejects.toThrow(
+          UnauthorizedException,
+        );
+      }
+
+      mockedArgon2.verify.mockResolvedValue(true as never);
+      await expect(service.signIn(dto)).rejects.toMatchObject({
+        status: 429,
+      });
       expect(sessionsService.create).not.toHaveBeenCalled();
     });
 

@@ -1,19 +1,23 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { SessionsService } from 'src/sessions/sessions.service';
 import { JwtPayload } from '../jwt-payload.type';
+import { SigningKeysService } from '../signing-keys.service';
 
 @Injectable()
 export class AccessTokenStrategy extends PassportStrategy(Strategy, 'jwt') {
   constructor(
-    config: ConfigService,
+    keys: SigningKeysService,
     private readonly sessionsService: SessionsService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
-      secretOrKey: config.getOrThrow<string>('jwt.secret'),
+      secretOrKey: keys.publicKeyPem,
+      // Pin the algorithm: never accept HS* tokens signed with the public key.
+      algorithms: [keys.algorithm],
+      issuer: keys.issuer,
+      audience: keys.audience,
     });
   }
 

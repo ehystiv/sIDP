@@ -1,10 +1,15 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Role } from './entities/role.entity';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { User } from 'src/users/entities/user.entity';
+import { ADMIN_ROLE } from './admin-role';
 import {
   Paginated,
   PaginationQueryDto,
@@ -51,12 +56,27 @@ export class RolesService {
   async update(id: string, updateRoleDto: UpdateRoleDto): Promise<Role> {
     const role = await this.findOne(id);
 
+    // Every admin endpoint checks this name: renaming it would lock all
+    // admins out.
+    if (
+      role.name === ADMIN_ROLE &&
+      updateRoleDto.name !== undefined &&
+      updateRoleDto.name !== ADMIN_ROLE
+    ) {
+      throw new BadRequestException('The admin role cannot be renamed');
+    }
+
     Object.assign(role, updateRoleDto);
 
     return this.roleRepository.save(role);
   }
 
   async remove(id: string): Promise<boolean> {
+    const role = await this.findOne(id);
+    if (role.name === ADMIN_ROLE) {
+      throw new BadRequestException('The admin role cannot be deleted');
+    }
+
     const result = await this.roleRepository.delete({ id });
 
     if (!result.affected) throw new NotFoundException('Role not found');
@@ -79,10 +99,26 @@ export class RolesService {
   async removeFromUser(userId: string, roleId: string): Promise<User> {
     const user = await this.findUserWithRoles(userId);
 
+    const removesAdmin = user.roles.some(
+      (role) => role.id === roleId && role.name === ADMIN_ROLE,
+    );
+    if (removesAdmin && (await this.countAdmins()) <= 1) {
+      throw new BadRequestException(
+        'Cannot remove the admin role from the last admin',
+      );
+    }
+
     user.roles = user.roles.filter((role) => role.id !== roleId);
     await this.userRepository.save(user);
 
     return user;
+  }
+
+  /** Active (not soft-deleted) users holding the admin role. */
+  countAdmins(): Promise<number> {
+    return this.userRepository.count({
+      where: { roles: { name: ADMIN_ROLE } },
+    });
   }
 
   private async findUserWithRoles(userId: string): Promise<User> {

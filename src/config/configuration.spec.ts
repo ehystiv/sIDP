@@ -1,4 +1,8 @@
-import { parseCorsOrigin, parseTrustProxy } from './configuration';
+import {
+  parseCorsOrigin,
+  parseSwaggerEnabled,
+  parseTrustProxy,
+} from './configuration';
 
 describe('configuration', () => {
   describe('parseCorsOrigin', () => {
@@ -23,6 +27,18 @@ describe('configuration', () => {
       ['loopback', 'loopback'],
     ])('parses %p as %p', (value, expected) => {
       expect(parseTrustProxy(value)).toBe(expected);
+    });
+  });
+
+  describe('parseSwaggerEnabled', () => {
+    it.each([
+      [undefined, undefined, true],
+      [undefined, 'development', true],
+      [undefined, 'production', false],
+      ['true', 'production', true],
+      ['false', 'development', false],
+    ])('SWAGGER_ENABLED=%p, NODE_ENV=%p gives %p', (value, env, expected) => {
+      expect(parseSwaggerEnabled(value, env)).toBe(expected);
     });
   });
 });

@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { RolesService } from './roles.service';
@@ -19,6 +19,8 @@ describe('RolesService', () => {
     createdAt: new Date(),
     updatedAt: new Date(),
   };
+
+  const adminRole: Role = { ...mockRole, id: 'admin-role-id', name: 'admin' };
 
   const mockUser: User = {
     id: 'user-id',
@@ -51,6 +53,7 @@ describe('RolesService', () => {
           useValue: {
             findOne: jest.fn(),
             save: jest.fn(),
+            count: jest.fn(),
           },
         },
       ],
@@ -150,10 +153,43 @@ describe('RolesService', () => {
         service.update('missing-id', { description: 'Updated' }),
       ).rejects.toThrow(NotFoundException);
     });
+
+    it('refuses to rename the admin role', async () => {
+      roleRepository.findOneBy.mockResolvedValue({ ...adminRole });
+
+      await expect(
+        service.update('admin-role-id', { name: 'root' }),
+      ).rejects.toThrow(BadRequestException);
+      expect(roleRepository.save).not.toHaveBeenCalled();
+    });
+
+    it("allows changing the admin role's description", async () => {
+      roleRepository.findOneBy.mockResolvedValue({ ...adminRole });
+      roleRepository.save.mockImplementation((role) =>
+        Promise.resolve(role as Role),
+      );
+
+      await service.update('admin-role-id', {
+        name: 'admin',
+        description: 'Admins',
+      });
+
+      expect(roleRepository.save).toHaveBeenCalled();
+    });
   });
 
   describe('remove', () => {
+    it('refuses to delete the admin role', async () => {
+      roleRepository.findOneBy.mockResolvedValue(adminRole);
+
+      await expect(service.remove('admin-role-id')).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(roleRepository.delete).not.toHaveBeenCalled();
+    });
+
     it('deletes the role when found', async () => {
+      roleRepository.findOneBy.mockResolvedValue(mockRole);
       roleRepository.delete.mockResolvedValue({ affected: 1, raw: [] });
 
       const result = await service.remove('role-id');
@@ -162,12 +198,13 @@ describe('RolesService', () => {
       expect(result).toBe(true);
     });
 
-    it('throws NotFoundException when no rows are affected', async () => {
-      roleRepository.delete.mockResolvedValue({ affected: 0, raw: [] });
+    it('throws NotFoundException when the role does not exist', async () => {
+      roleRepository.findOneBy.mockResolvedValue(null);
 
       await expect(service.remove('missing-id')).rejects.toThrow(
         NotFoundException,
       );
+      expect(roleRepository.delete).not.toHaveBeenCalled();
     });
   });
 
@@ -235,6 +272,33 @@ describe('RolesService', () => {
         roles: [],
       });
       expect(result.roles).toEqual([]);
+    });
+
+    it('refuses to remove the admin role from the last admin', async () => {
+      userRepository.findOne.mockResolvedValue({
+        ...mockUser,
+        roles: [adminRole],
+      });
+      userRepository.count.mockResolvedValue(1);
+
+      await expect(
+        service.removeFromUser('user-id', 'admin-role-id'),
+      ).rejects.toThrow(BadRequestException);
+      expect(userRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('removes the admin role when another admin remains', async () => {
+      const user = { ...mockUser, roles: [adminRole] };
+      userRepository.findOne.mockResolvedValue(user);
+      userRepository.count.mockResolvedValue(2);
+      userRepository.save.mockResolvedValue({ ...user, roles: [] });
+
+      await service.removeFromUser('user-id', 'admin-role-id');
+
+      expect(userRepository.save).toHaveBeenCalledWith({
+        ...user,
+        roles: [],
+      });
     });
 
     it('throws NotFoundException when the user does not exist', async () => {

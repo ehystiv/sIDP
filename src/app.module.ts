@@ -24,6 +24,8 @@ import { RolesModule } from './roles/roles.module';
         HOST: Joi.string().default('0.0.0.0'),
         CORS_ORIGIN: Joi.string().allow('').optional(),
         TRUST_PROXY: Joi.string().allow('').optional(),
+        SIGNUP_ENABLED: Joi.boolean().default(false),
+        SWAGGER_ENABLED: Joi.boolean().empty('').optional(),
         DATABASE_HOST: Joi.string().required(),
         DATABASE_PORT: Joi.number().default(5432),
         DATABASE_NAME: Joi.string().required(),
@@ -31,19 +33,20 @@ import { RolesModule } from './roles/roles.module';
         DATABASE_PASSWORD: Joi.string().required(),
         DATABASE_SYNCHRONIZE: Joi.boolean().default(false),
         DATABASE_MIGRATIONS_RUN: Joi.boolean().default(false),
-        JWT_SECRET: Joi.string().min(32).required(),
-        // Reusing the access secret would let a refresh token pass as an
-        // access token (and vice versa), since both carry the same claims.
-        JWT_REFRESH_SECRET: Joi.string()
-          .min(32)
-          .required()
-          .invalid(Joi.ref('JWT_SECRET'))
-          .messages({
-            'any.invalid': 'JWT_REFRESH_SECRET must differ from JWT_SECRET',
-          }),
+        // Access tokens are signed with an asymmetric key (ES256 or RS256),
+        // so relying parties can verify them without being able to mint
+        // them. Give the PEM inline or as a file path (Docker secrets).
+        JWT_PRIVATE_KEY: Joi.string().empty(''),
+        JWT_PRIVATE_KEY_FILE: Joi.string().empty(''),
+        JWT_ISSUER: Joi.string().default('sidp'),
+        JWT_AUDIENCE: Joi.string().default('sidp'),
+        // Refresh tokens are only ever verified by sIDP itself: HMAC is fine.
+        JWT_REFRESH_SECRET: Joi.string().min(32).required(),
         JWT_ACCESS_TTL: Joi.string().default('15m'),
         JWT_REFRESH_TTL: Joi.string().default('7d'),
-      }),
+      })
+        .or('JWT_PRIVATE_KEY', 'JWT_PRIVATE_KEY_FILE')
+        .oxor('JWT_PRIVATE_KEY', 'JWT_PRIVATE_KEY_FILE'),
     }),
     ThrottlerModule.forRoot({
       throttlers: [{ ttl: 60000, limit: 100 }],

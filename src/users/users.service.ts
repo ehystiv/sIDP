@@ -11,6 +11,7 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { User } from './entities/user.entity';
+import { ADMIN_ROLE } from 'src/roles/admin-role';
 import {
   Paginated,
   PaginationQueryDto,
@@ -174,6 +175,8 @@ export class UsersService {
   }
 
   async remove(id: string): Promise<boolean> {
+    await this.assertNotLastAdmin(id);
+
     const result = await this.userRepository.softDelete({ id });
 
     if (!result.affected) throw new NotFoundException('User not found');
@@ -186,10 +189,30 @@ export class UsersService {
   }
 
   async removePermanently(id: string): Promise<boolean> {
+    await this.assertNotLastAdmin(id);
+
     const result = await this.userRepository.delete({ id });
 
     if (!result.affected) throw new NotFoundException('User not found');
 
     return true;
+  }
+
+  /**
+   * Deleting the only active admin would leave nobody able to manage users
+   * or roles (only the seed script could recover).
+   */
+  private async assertNotLastAdmin(id: string): Promise<void> {
+    const isAdmin = await this.userRepository.exists({
+      where: { id, roles: { name: ADMIN_ROLE } },
+    });
+    if (!isAdmin) return;
+
+    const admins = await this.userRepository.count({
+      where: { roles: { name: ADMIN_ROLE } },
+    });
+    if (admins <= 1) {
+      throw new BadRequestException('Cannot delete the last admin');
+    }
   }
 }

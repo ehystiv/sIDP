@@ -13,14 +13,16 @@ async function bootstrap() {
   configureApp(app);
   app.enableShutdownHooks();
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('sIDP')
-    .setDescription('SimpleIDP — a tiny, ready-to-use Identity Provider')
-    .setVersion('0.0.1')
-    .addBearerAuth()
-    .build();
-  const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('docs', app, swaggerDocument);
+  if (config.get<boolean>('app.swaggerEnabled')) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('sIDP')
+      .setDescription('SimpleIDP — a tiny, ready-to-use Identity Provider')
+      .setVersion('0.0.1')
+      .addBearerAuth()
+      .build();
+    const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('docs', app, swaggerDocument);
+  }
 
   const port = config.get<number>('app.port', 3000);
   const host = config.get<string>('app.host', '0.0.0.0');
