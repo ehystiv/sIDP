@@ -7,7 +7,7 @@ describe('RefreshTokenStrategy', () => {
 
   beforeEach(() => {
     const config = {
-      get: jest.fn().mockReturnValue('refresh-secret'),
+      getOrThrow: jest.fn().mockReturnValue('refresh-secret'),
     } as unknown as ConfigService;
 
     strategy = new RefreshTokenStrategy(config);
@@ -15,7 +15,7 @@ describe('RefreshTokenStrategy', () => {
 
   it('attaches the raw refresh token extracted from the Authorization header', () => {
     const req = {
-      get: jest.fn().mockReturnValue('Bearer raw-refresh-token'),
+      headers: { authorization: 'Bearer raw-refresh-token' },
     } as unknown as Request;
     const payload = { sub: 'user-id', username: 'johndoe' };
 
@@ -27,10 +27,20 @@ describe('RefreshTokenStrategy', () => {
     });
   });
 
-  it('returns undefined refreshToken when the header is missing', () => {
+  it('accepts a lowercase bearer scheme', () => {
     const req = {
-      get: jest.fn().mockReturnValue(undefined),
+      headers: { authorization: 'bearer raw-refresh-token' },
     } as unknown as Request;
+    const payload = { sub: 'user-id', username: 'johndoe' };
+
+    expect(strategy.validate(req, payload)).toEqual({
+      ...payload,
+      refreshToken: 'raw-refresh-token',
+    });
+  });
+
+  it('returns undefined refreshToken when the header is missing', () => {
+    const req = { headers: {} } as unknown as Request;
     const payload = { sub: 'user-id', username: 'johndoe' };
 
     const result = strategy.validate(req, payload);

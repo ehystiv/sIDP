@@ -14,12 +14,13 @@ Package manager: pnpm is recommended (pnpm-lock.yaml is checked in), though npm/
 - `pnpm run build` — compile via `nest build`
 - `pnpm run lint` — eslint with `--fix` over `src`, `apps`, `libs`, `test`
 - `pnpm run format` — prettier `--write` over `src/**/*.ts` and `test/**/*.ts`
-- `pnpm run test` — unit tests (Jest, rootDir `src`, matches `*.spec.ts`)
+- `pnpm run test` — unit tests (Jest, rootDir `src`, matches `*.spec.ts`). Needs Node 24.9+: NestJS 12 packages are ESM-only and the test scripts run Jest with `--experimental-vm-modules` so it can `require()` them.
 - `pnpm run test:watch` — unit tests in watch mode
 - `pnpm run test:cov` — unit tests with coverage
 - `pnpm run test:e2e` — e2e tests using `test/jest-e2e.json` config
-- Run a single unit test file: `pnpm exec jest src/path/to/file.spec.ts`
-- Run a single e2e test file: `pnpm exec jest --config ./test/jest-e2e.json test/path/to/file.spec.ts`
+- Run a single unit test file: `pnpm run test src/path/to/file.spec.ts`
+- Run a single e2e test file: `pnpm run test:e2e test/path/to/file.e2e-spec.ts`
+- `pnpm run migration:run` / `migration:generate src/migrations/<Name>` / `migration:revert` — TypeORM CLI via ts-node, using `src/config/data-source.ts`. Set `DATABASE_MIGRATIONS_RUN=true` to run pending migrations at app startup (docker-compose does this, since the production image has no ts-node).
 - `pnpm run seed:admin -- --username=<u> --password=<p> [--name=<n>]` — standalone script (`src/scripts/seed-admin.ts`) that bootstraps the first admin: creates the `admin` role if missing, creates the user if missing (or reuses an existing one with that username), and assigns the role. Idempotent — safe to re-run. Credentials can also be passed via `ADMIN_USERNAME`/`ADMIN_PASSWORD`/`ADMIN_NAME` env vars. This is the only way to bootstrap an admin since all `roles`/`users` write endpoints are guarded behind an existing admin.
 
 The app requires a running PostgreSQL instance and a `.env` file (see `.env.example`). A root `docker-compose.yml` is available to spin up app + Postgres together.
@@ -30,10 +31,11 @@ A Vue 3 + Vite admin SPA lives in `frontend/` (separate `package.json`, not a pn
 
 Standard NestJS module layout under `src/`, each feature as a module with controller/service/dto:
 
-- **`config/configuration.ts`** — single source of typed config (`app`, `database`, `jwt` namespaces) loaded via `@nestjs/config` from environment variables; read elsewhere with `ConfigService.get('namespace.key')`.
+- **`config/configuration.ts`** — single source of typed config (`app`, `database`, `jwt` namespaces) loaded via `@nestjs/config` from environment variables; read elsewhere with `ConfigService.get('namespace.key')`. `buildDataSourceOptions()` there is shared by the app and the TypeORM CLI (`config/data-source.ts`). Env vars are validated with Joi in `app.module.ts`.
 - **`app.module.ts`** — wires `ConfigModule` (global) and `TypeOrmModule.forRootAsync` (Postgres connection built from `ConfigService`), then imports `UsersModule`, `AuthModule`, `HealthModule`, `RolesModule`, and `ServeStaticModule` (serves `frontend/dist` at `/`, excluding `/api*` and `/docs*`).
-- **`main.ts`** sets a global route prefix `api` (`app.setGlobalPrefix('api')`), so every controller below is actually mounted under `/api/...`; Swagger UI is at `/docs` (not `/api`, to avoid colliding with the prefix).
-- **`users/`** — `User` TypeORM entity (uuid pk, unique `username`, hashed `password`, nullable `refreshToken`, soft-delete via `deletedAt`, many-to-many `roles`). `UsersService` is the only place that touches the `User` repository (create/find/update/soft-delete/hard-delete; `findOneWithRoles` loads the `roles` relation for the `RolesGuard`). `UsersController` exposes CRUD-ish REST endpoints under `/api/users`; write/delete routes are gated by `AccessTokenGuard` and restricted to the caller's own account (`req.user.sub === id`), but `GET` routes (including by-id) are currently public.
+- **`app.setup.ts`** — `configureApp(app)` applies the global HTTP setup (request id, helmet, CORS, `api` prefix, `ValidationPipe`, `AllExceptionsFilter`, logging + serializer interceptors). Both `main.ts` and the e2e tests call it, so tests run the same pipeline as production. Every controller is mounted under `/api/...`; Swagger UI is at `/docs` (set up in `main.ts`).
+- **`common/filters/all-exceptions.filter.ts`** — uniform error body; maps Postgres unique violations (`23505`) to 409.
+- **`users/`** — `User` TypeORM entity (uuid pk, unique `username`, hashed `password`, nullable `refreshToken`, soft-delete via `deletedAt`, many-to-many `roles`). `UsersService` is the only place that touches the `User` repository (create/find/update/soft-delete/hard-delete; `findOneWithRoles` loads the `roles` relation for the `RolesGuard`). `UsersController` exposes REST endpoints under `/api/users`, all behind `AccessTokenGuard`: `GET /` is admin-only, `GET /:id` is self or admin, write/delete routes are restricted to the caller's own account (`req.user.sub === id`). `AdminUsersController` (`/api/admin/users`) holds the admin-only writes. `UsersService.register()` is the one place that checks username/email uniqueness (soft-deleted users included) and hashes the password. Route ids are validated with `ParseUUIDPipe`.
 - **`auth/`** — implements signup/signin/refresh/logout against `UsersService`:
   - `AuthService` hashes passwords/refresh tokens with `argon2`, issues an access token (15m) and refresh token (7d) signed with separate secrets (`jwt.secret` / `jwt.refresh_secret` from config), and persists the hashed refresh token on the user record for rotation/invalidation.
   - Two Passport strategies: `AccessTokenStrategy` (`'jwt'`) validates the access token; `RefreshTokenStrategy` (`'jwt-refresh'`) validates the refresh token and also attaches the raw refresh token from the `Authorization` header onto the validated payload (needed to compare against the stored hash).

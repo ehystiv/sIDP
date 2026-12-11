@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import {
   ApiBearerAuth,
@@ -42,9 +50,9 @@ export class AuthController {
   @ApiOperation({ summary: 'Issue a new token pair from a refresh token' })
   @ApiOkResponse({ type: TokensDto })
   refreshTokens(@Req() req: IDPRequest) {
-    const userId = req.user.sub;
-    const refreshToken = req.user.refreshToken;
-    return this.authService.refreshTokens(userId, refreshToken);
+    const { sub, refreshToken } = req.user;
+    if (!refreshToken) throw new ForbiddenException('Access Denied');
+    return this.authService.refreshTokens(sub, refreshToken);
   }
 
   @Get('me')

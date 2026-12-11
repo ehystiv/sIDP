@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   UseGuards,
@@ -27,19 +28,22 @@ export class AdminUsersController {
   @Post()
   @ApiOperation({ summary: 'Create a user (admin only)' })
   create(@Body() createUserDto: CreateUserDto) {
-    return this.usersService.adminCreate(createUserDto);
+    return this.usersService.register(createUserDto);
   }
 
   @Patch(':id')
   @ApiOperation({ summary: 'Update any user (admin only)' })
-  update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() updateUserDto: UpdateUserDto,
+  ) {
     return this.usersService.update(id, updateUserDto);
   }
 
   @Patch(':id/password')
   @ApiOperation({ summary: "Reset any user's password (admin only)" })
   resetPassword(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() { newPassword }: ResetPasswordDto,
   ) {
     return this.usersService.resetPassword(id, newPassword);
@@ -47,19 +51,19 @@ export class AdminUsersController {
 
   @Post(':id/restore')
   @ApiOperation({ summary: 'Restore a soft-deleted user (admin only)' })
-  restore(@Param('id') id: string) {
+  restore(@Param('id', ParseUUIDPipe) id: string) {
     return this.usersService.restore(id);
   }
 
   @Delete(':id')
   @ApiOperation({ summary: 'Soft-delete any user (admin only)' })
-  remove(@Param('id') id: string) {
+  remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.usersService.remove(id);
   }
 
   @Delete(':id/permanent')
   @ApiOperation({ summary: 'Permanently delete any user (admin only)' })
-  removePermanently(@Param('id') id: string) {
+  removePermanently(@Param('id', ParseUUIDPipe) id: string) {
     return this.usersService.removePermanently(id);
   }
 }

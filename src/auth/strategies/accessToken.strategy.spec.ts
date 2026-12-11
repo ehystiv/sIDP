@@ -7,7 +7,7 @@ describe('AccessTokenStrategy', () => {
 
   beforeEach(() => {
     const config = {
-      get: jest.fn().mockReturnValue('access-secret'),
+      getOrThrow: jest.fn().mockReturnValue('access-secret'),
     } as unknown as ConfigService;
 
     strategy = new AccessTokenStrategy(config);

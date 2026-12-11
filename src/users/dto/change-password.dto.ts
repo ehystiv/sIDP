@@ -1,22 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsStrongPassword } from 'class-validator';
+import { IsString, MaxLength } from 'class-validator';
+import { PASSWORD_MAX_LENGTH } from 'src/common/dto/validation.constants';
+import { ResetPasswordDto } from './reset-password.dto';
 
-export class ChangePasswordDto {
+export class ChangePasswordDto extends ResetPasswordDto {
   @ApiProperty({ example: 'Curr3nt!Pass' })
   @IsString()
+  @MaxLength(PASSWORD_MAX_LENGTH)
   currentPassword!: string;
-
-  @ApiProperty({
-    example: 'N3w!Strong',
-    description:
-      'Min 8 chars, with at least one lowercase, one uppercase, one number and one symbol',
-  })
-  @IsStrongPassword({
-    minLength: 8,
-    minLowercase: 1,
-    minUppercase: 1,
-    minNumbers: 1,
-    minSymbols: 1,
-  })
-  newPassword!: string;
 }

@@ -1,12 +1,8 @@
-import {
-  ClassSerializerInterceptor,
-  INestApplication,
-  ValidationPipe,
-} from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { Reflector } from '@nestjs/core';
 import request from 'supertest';
 import { AppModule } from './../src/app.module';
+import { configureApp } from './../src/app.setup';
 import { UsersService } from 'src/users/users.service';
 
 describe('Auth flow (e2e)', () => {
@@ -20,17 +16,7 @@ describe('Auth flow (e2e)', () => {
       imports: [AppModule],
     }).compile();
 
-    app = moduleFixture.createNestApplication();
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-      }),
-    );
-    app.useGlobalInterceptors(
-      new ClassSerializerInterceptor(app.get(Reflector)),
-    );
+    app = configureApp(moduleFixture.createNestApplication());
     await app.init();
 
     usersService = moduleFixture.get(UsersService);
@@ -45,7 +31,7 @@ describe('Auth flow (e2e)', () => {
 
   it('signs up a new user without leaking the password hash', async () => {
     const response = await request(app.getHttpServer())
-      .post('/auth/signup')
+      .post('/api/auth/signup')
       .send({ name: 'E2E User', username, password })
       .expect(201);
 
@@ -56,14 +42,14 @@ describe('Auth flow (e2e)', () => {
 
   it('rejects signup with a duplicate username', async () => {
     await request(app.getHttpServer())
-      .post('/auth/signup')
+      .post('/api/auth/signup')
       .send({ name: 'E2E User', username, password })
       .expect(400);
   });
 
   it('signs in with valid credentials', async () => {
     const response = await request(app.getHttpServer())
-      .post('/auth/signin')
+      .post('/api/auth/signin')
       .send({ username, password })
       .expect(201);
 
@@ -73,21 +59,21 @@ describe('Auth flow (e2e)', () => {
 
   it('rejects signin with an invalid password', async () => {
     await request(app.getHttpServer())
-      .post('/auth/signin')
+      .post('/api/auth/signin')
       .send({ username, password: 'wrong-password' })
       .expect(401);
   });
 
   it('refreshes tokens with a valid refresh token and rejects the logged-out session afterwards', async () => {
     const signInResponse = await request(app.getHttpServer())
-      .post('/auth/signin')
+      .post('/api/auth/signin')
       .send({ username, password })
       .expect(201);
 
     const { refreshToken, accessToken } = signInResponse.body;
 
     const refreshResponse = await request(app.getHttpServer())
-      .get('/auth/refresh')
+      .get('/api/auth/refresh')
       .set('Authorization', `Bearer ${refreshToken}`)
       .expect(200);
 
@@ -95,12 +81,12 @@ describe('Auth flow (e2e)', () => {
     expect(refreshResponse.body).toHaveProperty('refreshToken');
 
     await request(app.getHttpServer())
-      .get('/auth/logout')
+      .get('/api/auth/logout')
       .set('Authorization', `Bearer ${accessToken}`)
       .expect(200);
 
     await request(app.getHttpServer())
-      .get('/auth/refresh')
+      .get('/api/auth/refresh')
       .set('Authorization', `Bearer ${refreshToken}`)
       .expect(403);
   });

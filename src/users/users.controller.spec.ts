@@ -53,7 +53,7 @@ describe('UsersController', () => {
       });
       const pagination = { page: 1, limit: 20 };
 
-      await controller.findAll(pagination, true);
+      await controller.findAll({ ...pagination, trashed: true });
 
       expect(service.findAll).toHaveBeenCalledWith(pagination, true);
     });
@@ -96,11 +96,7 @@ describe('UsersController', () => {
 
   describe('update', () => {
     it('updates the user when the requester owns the account', async () => {
-      service.update.mockResolvedValue({
-        affected: 1,
-        raw: [],
-        generatedMaps: [],
-      });
+      service.update.mockResolvedValue({} as never);
       const req = buildRequest('user-id');
 
       await controller.update('user-id', { name: 'New Name' }, req);

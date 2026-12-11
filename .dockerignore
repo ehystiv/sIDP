@@ -1,0 +1,11 @@
+# Keep secrets, local installs and build output out of the build context.
+.env
+.env.*
+!.env.example
+.git
+node_modules
+dist
+coverage
+frontend/node_modules
+frontend/dist
+*.tsbuildinfo

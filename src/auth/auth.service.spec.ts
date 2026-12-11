@@ -34,7 +34,7 @@ describe('AuthService', () => {
     refreshToken: 'hashed-refresh-token',
     createdAt: new Date(),
     updatedAt: new Date(),
-    deletedAt: null as unknown as Date,
+    deletedAt: null,
     roles: [],
   };
 
@@ -45,8 +45,7 @@ describe('AuthService', () => {
         {
           provide: UsersService,
           useValue: {
-            existsUsername: jest.fn(),
-            create: jest.fn(),
+            register: jest.fn(),
             findByUsername: jest.fn(),
             findOne: jest.fn(),
             updateRefreshToken: jest.fn(),
@@ -97,17 +96,18 @@ describe('AuthService', () => {
       password: 'password123',
     };
 
-    it('throws BadRequestException when the username already exists', async () => {
-      usersService.existsUsername.mockResolvedValue(true);
+    it('propagates errors from user registration', async () => {
+      usersService.register.mockRejectedValue(
+        new BadRequestException('Username already exists'),
+      );
 
       await expect(service.signUp(dto)).rejects.toThrow(BadRequestException);
-      expect(usersService.create).not.toHaveBeenCalled();
+      expect(usersService.updateRefreshToken).not.toHaveBeenCalled();
     });
 
-    it('creates the user with a hashed password and returns tokens', async () => {
-      usersService.existsUsername.mockResolvedValue(false);
-      mockedArgon2.hash.mockResolvedValue('hashed-password' as never);
-      usersService.create.mockResolvedValue(mockUser);
+    it('registers the user and returns tokens', async () => {
+      usersService.register.mockResolvedValue(mockUser);
+      mockedArgon2.hash.mockResolvedValue('hashed-refresh' as never);
       usersService.updateRefreshToken.mockResolvedValue({
         affected: 1,
         raw: [],
@@ -116,17 +116,14 @@ describe('AuthService', () => {
 
       const result = await service.signUp(dto);
 
-      expect(usersService.create).toHaveBeenCalledWith({
-        ...dto,
-        password: 'hashed-password',
-      });
+      expect(usersService.register).toHaveBeenCalledWith(dto);
       expect(result).toEqual({
         accessToken: 'token-15m',
         refreshToken: 'token-7d',
       });
       expect(usersService.updateRefreshToken).toHaveBeenCalledWith(
         mockUser.id,
-        expect.any(String),
+        'hashed-refresh',
       );
     });
   });

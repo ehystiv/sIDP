@@ -27,7 +27,7 @@ describe('UsersService', () => {
     refreshToken: null,
     createdAt: new Date(),
     updatedAt: new Date(),
-    deletedAt: null as unknown as Date,
+    deletedAt: null,
     roles: [],
   };
 
@@ -42,8 +42,9 @@ describe('UsersService', () => {
             save: jest.fn(),
             find: jest.fn(),
             findAndCount: jest.fn(),
+            findOne: jest.fn(),
             findOneBy: jest.fn(),
-            existsBy: jest.fn(),
+            exists: jest.fn(),
             update: jest.fn(),
             softDelete: jest.fn(),
             restore: jest.fn(),
@@ -140,18 +141,30 @@ describe('UsersService', () => {
 
   describe('findByUsername', () => {
     it('returns the user when found', async () => {
-      repository.findOneBy.mockResolvedValue(mockUser);
+      repository.findOne.mockResolvedValue(mockUser);
 
       const result = await service.findByUsername('johndoe');
 
-      expect(repository.findOneBy).toHaveBeenCalledWith({
-        username: 'johndoe',
+      expect(repository.findOne).toHaveBeenCalledWith({
+        where: { username: 'johndoe' },
+        withDeleted: false,
       });
       expect(result).toEqual(mockUser);
     });
 
+    it('can include soft-deleted users', async () => {
+      repository.findOne.mockResolvedValue(mockUser);
+
+      await service.findByUsername('johndoe', { withDeleted: true });
+
+      expect(repository.findOne).toHaveBeenCalledWith({
+        where: { username: 'johndoe' },
+        withDeleted: true,
+      });
+    });
+
     it('throws NotFoundException when the user does not exist', async () => {
-      repository.findOneBy.mockResolvedValue(null);
+      repository.findOne.mockResolvedValue(null);
 
       await expect(service.findByUsername('missing')).rejects.toThrow(
         NotFoundException,
@@ -160,32 +173,91 @@ describe('UsersService', () => {
   });
 
   describe('existsUsername', () => {
-    it('delegates to the repository existsBy', async () => {
-      repository.existsBy.mockResolvedValue(true);
+    it('counts soft-deleted users as taken', async () => {
+      repository.exists.mockResolvedValue(true);
 
       const result = await service.existsUsername('johndoe');
 
-      expect(repository.existsBy).toHaveBeenCalledWith({
-        username: 'johndoe',
+      expect(repository.exists).toHaveBeenCalledWith({
+        where: { username: 'johndoe' },
+        withDeleted: true,
       });
       expect(result).toBe(true);
     });
   });
 
-  describe('update', () => {
-    it('updates the user without hashing when no password is provided', async () => {
-      repository.update.mockResolvedValue({
-        affected: 1,
-        raw: [],
-        generatedMaps: [],
+  describe('register', () => {
+    const dto: CreateUserDto = {
+      name: 'John Doe',
+      username: 'johndoe',
+      password: 'Str0ng!Pass',
+    };
+
+    it('throws BadRequestException when the username is taken', async () => {
+      repository.exists.mockResolvedValueOnce(true);
+
+      await expect(service.register(dto)).rejects.toThrow(BadRequestException);
+      expect(repository.save).not.toHaveBeenCalled();
+    });
+
+    it('throws BadRequestException when the email is taken', async () => {
+      repository.exists
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(true);
+
+      await expect(
+        service.register({ ...dto, email: 'john@example.com' }),
+      ).rejects.toThrow(BadRequestException);
+      expect(repository.save).not.toHaveBeenCalled();
+    });
+
+    it('hashes the password before saving', async () => {
+      repository.exists.mockResolvedValue(false);
+      mockedArgon2.hash.mockResolvedValue('hashed-password' as never);
+      repository.create.mockReturnValue(mockUser);
+      repository.save.mockResolvedValue(mockUser);
+
+      const result = await service.register(dto);
+
+      expect(repository.create).toHaveBeenCalledWith({
+        ...dto,
+        password: 'hashed-password',
       });
+      expect(result).toBe(mockUser);
+    });
+  });
 
-      await service.update('user-id', { name: 'New Name' });
-
-      expect(repository.update).toHaveBeenCalledWith(
-        { id: 'user-id' },
-        { name: 'New Name' },
+  describe('update', () => {
+    it('saves the changes and returns the user entity', async () => {
+      repository.findOneBy.mockResolvedValue({ ...mockUser });
+      repository.save.mockImplementation((user) =>
+        Promise.resolve(user as User),
       );
+
+      const result = await service.update('user-id', { name: 'New Name' });
+
+      expect(repository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'user-id', name: 'New Name' }),
+      );
+      expect(result.name).toBe('New Name');
+    });
+
+    it('throws NotFoundException when the user does not exist', async () => {
+      repository.findOneBy.mockResolvedValue(null);
+
+      await expect(
+        service.update('missing-id', { name: 'New Name' }),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('throws BadRequestException when the email belongs to another user', async () => {
+      repository.findOneBy.mockResolvedValue({ ...mockUser });
+      repository.exists.mockResolvedValue(true);
+
+      await expect(
+        service.update('user-id', { email: 'taken@example.com' }),
+      ).rejects.toThrow(BadRequestException);
+      expect(repository.save).not.toHaveBeenCalled();
     });
   });
 
@@ -270,6 +342,10 @@ describe('UsersService', () => {
       expect(repository.softDelete).toHaveBeenCalledWith({
         id: 'user-id',
       });
+      expect(repository.update).toHaveBeenCalledWith(
+        { id: 'user-id' },
+        { refreshToken: null },
+      );
       expect(result).toBe(true);
     });
 

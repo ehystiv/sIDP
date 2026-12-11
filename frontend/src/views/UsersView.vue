@@ -73,7 +73,7 @@ function cancelEdit() {
 
 async function saveEdit(id: string) {
   try {
-    await updateUser(id, { name: editName.value, username: editUsername.value });
+    await updateUser(id, { name: editName.value });
     editingId.value = null;
     await refresh();
   } catch (err: any) {
@@ -141,7 +141,7 @@ async function onRemoveRole(userId: string, roleId: string) {
         <TableRow v-for="user in users" :key="user.id">
           <template v-if="editingId === user.id">
             <TableCell><Input v-model="editName" /></TableCell>
-            <TableCell><Input v-model="editUsername" /></TableCell>
+            <TableCell class="text-muted-foreground">{{ editUsername }}</TableCell>
             <TableCell>—</TableCell>
             <TableCell class="flex justify-end gap-2">
               <Button size="sm" @click="saveEdit(user.id)">Salva</Button>
