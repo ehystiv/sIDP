@@ -1,12 +1,15 @@
+import { Transform } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import {
   PASSWORD_MAX_LENGTH,
   USERNAME_MAX_LENGTH,
+  toNormalizedUsername,
 } from 'src/common/dto/validation.constants';
 
 export class AuthDto {
   @ApiProperty({ example: 'johndoe' })
+  @Transform(toNormalizedUsername)
   @IsString()
   @IsNotEmpty()
   @MaxLength(USERNAME_MAX_LENGTH)

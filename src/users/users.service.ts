@@ -12,6 +12,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { User } from './entities/user.entity';
 import { ADMIN_ROLE } from 'src/roles/admin-role';
+import { normalizeUsername } from 'src/common/dto/validation.constants';
 import {
   Paginated,
   PaginationQueryDto,
@@ -69,7 +70,7 @@ export class UsersService {
     { withDeleted = false }: { withDeleted?: boolean } = {},
   ): Promise<User> {
     const user = await this.userRepository.findOne({
-      where: { username },
+      where: { username: normalizeUsername(username) },
       withDeleted,
     });
 
@@ -83,7 +84,7 @@ export class UsersService {
   // with a database error.
   existsUsername(username: string): Promise<boolean> {
     return this.userRepository.exists({
-      where: { username },
+      where: { username: normalizeUsername(username) },
       withDeleted: true,
     });
   }
@@ -148,6 +149,7 @@ export class UsersService {
 
     const user = this.userRepository.create({
       ...createUserDto,
+      username: normalizeUsername(createUserDto.username),
       password: await argon2.hash(createUserDto.password),
     });
 

@@ -129,9 +129,9 @@ describe('Auth flow (e2e)', () => {
     expect(refreshResponse.body).toHaveProperty('refreshToken');
 
     await request(app.getHttpServer())
-      .get('/api/auth/logout')
+      .post('/api/auth/logout')
       .set('Authorization', `Bearer ${accessToken}`)
-      .expect(200);
+      .expect(204);
 
     await request(app.getHttpServer())
       .get('/api/auth/refresh')

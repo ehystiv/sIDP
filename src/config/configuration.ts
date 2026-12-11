@@ -88,5 +88,8 @@ export default () => ({
     refresh_secret: process.env.JWT_REFRESH_SECRET,
     accessTtl: process.env.JWT_ACCESS_TTL || '15m',
     refreshTtl: process.env.JWT_REFRESH_TTL || '7d',
+    // The refresh token cookie is `Secure` unless explicitly turned off
+    // (browsers still accept Secure cookies on http://localhost).
+    refreshCookieSecure: process.env.REFRESH_COOKIE_SECURE !== 'false',
   },
 });

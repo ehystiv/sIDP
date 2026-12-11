@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   CreateDateColumn,
   DeleteDateColumn,
@@ -12,7 +13,10 @@ import { Exclude } from 'class-transformer';
 import { ApiHideProperty, ApiProperty } from '@nestjs/swagger';
 import { Role } from 'src/roles/entities/role.entity';
 
+// Usernames are stored lowercase (see normalizeUsername): the check keeps
+// "John" and "john" from ever becoming two accounts.
 @Entity()
+@Check('CHK_user_username_lowercase', '"username" = LOWER("username")')
 export class User {
   @ApiProperty()
   @PrimaryGeneratedColumn('uuid')
