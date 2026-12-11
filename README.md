@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.svg" alt="sIDP logo" width="96" /></p>
+
 # sIDP
 
 ## Description
