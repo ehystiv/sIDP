@@ -7,6 +7,7 @@ import {
   listRoles,
   listUsers,
   removeRole,
+  restoreUser,
   updateUser,
 } from '../api/resources';
 import type { Role, User } from '../types';
@@ -90,6 +91,15 @@ async function onDelete(id: string) {
   }
 }
 
+async function onRestore(id: string) {
+  try {
+    await restoreUser(id);
+    await refresh();
+  } catch (err: any) {
+    error.value = err.response?.data?.message ?? 'Errore durante il ripristino';
+  }
+}
+
 function availableRoles(user: User): Role[] {
   return roles.value.filter((role) => !user.roles.some((r) => r.id === role.id));
 }
@@ -149,7 +159,10 @@ async function onRemoveRole(userId: string, roleId: string) {
             </TableCell>
           </template>
           <template v-else>
-            <TableCell class="font-medium">{{ user.name }}</TableCell>
+            <TableCell class="font-medium">
+              {{ user.name }}
+              <Badge v-if="user.deletedAt" variant="destructive" class="ml-2">eliminato</Badge>
+            </TableCell>
             <TableCell class="text-muted-foreground">{{ user.username }}</TableCell>
             <TableCell>
               <div class="flex flex-wrap items-center gap-1">
@@ -181,7 +194,10 @@ async function onRemoveRole(userId: string, roleId: string) {
               </div>
             </TableCell>
             <TableCell class="text-right">
-              <div v-if="user.id === authState.userId" class="flex justify-end gap-2">
+              <div v-if="user.deletedAt" class="flex justify-end">
+                <Button size="sm" variant="outline" @click="onRestore(user.id)">Ripristina</Button>
+              </div>
+              <div v-else-if="user.id === authState.userId" class="flex justify-end gap-2">
                 <Button size="sm" variant="outline" @click="startEdit(user)">Modifica</Button>
                 <Button size="sm" variant="destructive" @click="onDelete(user.id)">Elimina</Button>
               </div>

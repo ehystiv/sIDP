@@ -21,6 +21,11 @@ export function deleteUser(id: string) {
   return api.delete(`/users/${id}`);
 }
 
+// Admin endpoint: brings back a soft-deleted account.
+export function restoreUser(id: string) {
+  return api.post(`/admin/users/${id}/restore`);
+}
+
 export function listRoles() {
   return api
     .get<Paginated<Role>>('/roles', { params: { limit: PAGE_LIMIT } })
