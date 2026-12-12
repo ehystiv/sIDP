@@ -17,7 +17,8 @@ SimpleIDP (sIDP) is a tiny, ready-to-use Identity Provider, built on top of the 
 ```bash
 $ pnpm install
 $ cp .env.example .env   # then fill in the database settings, the JWT key and the refresh secret
-$ openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out jwt-key.pem   # set JWT_PRIVATE_KEY_FILE=jwt-key.pem
+$ mkdir -p secrets
+$ openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out secrets/jwt-key.pem   # set JWT_PRIVATE_KEY_FILE=secrets/jwt-key.pem
 ```
 
 ## Running the app
@@ -78,7 +79,7 @@ These notes cover the changes from PR #19, #20, #22 and #23. Read them before yo
    ```
    If the query returns rows, rename or delete one account per group.
 3. Update `.env` (compare with `.env.example`):
-   - Remove `JWT_SECRET`. Access tokens are now signed with an asymmetric key. Create it with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out jwt-key.pem`, then set `JWT_PRIVATE_KEY_FILE=jwt-key.pem` (or put the PEM in `JWT_PRIVATE_KEY`). Keep the file out of git.
+   - Remove `JWT_SECRET`. Access tokens are now signed with an asymmetric key. Create it with `mkdir -p secrets && openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out secrets/jwt-key.pem`, then set `JWT_PRIVATE_KEY_FILE=secrets/jwt-key.pem` (or put the PEM in `JWT_PRIVATE_KEY`). `secrets/` is in `.gitignore` and `.dockerignore`.
    - Keep `JWT_REFRESH_SECRET`. It must be at least 32 characters (`openssl rand -base64 48`).
    - Set `DATABASE_PASSWORD` to a strong password. It is required and has no default.
    - Set `SIGNUP_ENABLED=true` only if anyone may register. The default is `false`: admins create users.
@@ -118,6 +119,12 @@ $ docker compose up --build
 ```
 
 The app container runs pending migrations at startup (`DATABASE_MIGRATIONS_RUN=true`).
+
+- Signing key: docker-compose mounts `./secrets` read-only at `/app/secrets`, the container's working directory. Keep `JWT_PRIVATE_KEY_FILE=secrets/jwt-key.pem` and the same `.env` works for local runs and for Docker. The app runs as user `node` (uid 1000), so the file must be readable by that uid. Without the file the app stops at startup with `ENOENT`.
+- First admin: the image has no ts-node, so run the compiled script. It asks for the password:
+  ```bash
+  $ docker compose exec -it app node dist/scripts/seed-admin.js --username=admin
+  ```
 
 ## Test
 
