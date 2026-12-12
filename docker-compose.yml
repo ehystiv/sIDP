@@ -23,7 +23,7 @@ services:
 
   app:
     # Docker image names must be lowercase ("sIDP" made `docker compose build` fail).
-    image: stiv1100001/sidp
+    image: ehystiv/sidp
     container_name: ${APP_NAME}_app
     build:
       dockerfile: Dockerfile
