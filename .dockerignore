@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+secrets
+*.pem
 .git
 node_modules
 dist

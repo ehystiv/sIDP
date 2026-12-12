@@ -37,6 +37,12 @@ services:
       DATABASE_PORT: 5432
       # The production image has no ts-node, so migrations run at startup.
       DATABASE_MIGRATIONS_RUN: ${DATABASE_MIGRATIONS_RUN:-true}
+    # The JWT signing key. The working directory is /app, so
+    # JWT_PRIVATE_KEY_FILE=secrets/jwt-key.pem points to the same file on the
+    # host and in the container. Docker creates an empty ./secrets folder if
+    # it is missing, which is harmless when the key is set in JWT_PRIVATE_KEY.
+    volumes:
+      - ./secrets:/app/secrets:ro
     ports:
       - ${PORT}:${PORT}
     depends_on:
