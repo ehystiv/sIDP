@@ -17,7 +17,7 @@ async function bootstrap() {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('sIDP')
       .setDescription('SimpleIDP — a tiny, ready-to-use Identity Provider')
-      .setVersion('0.0.1')
+      .setVersion('1.0.0')
       .addBearerAuth()
       .build();
     const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
