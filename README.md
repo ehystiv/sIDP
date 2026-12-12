@@ -86,7 +86,7 @@ These notes cover the changes from PR #19, #20, #22 and #23. Read them before yo
    - Set `CORS_ORIGIN` only if a browser app on another origin calls the API. Empty now means CORS is off (it used to allow any origin).
    - Set `TRUST_PROXY` to the hop count (e.g. `1`) when the app runs behind a reverse proxy.
    - Optional: `DATABASE_MIGRATIONS_RUN=true` runs migrations at startup (docker-compose sets it). `SWAGGER_ENABLED=true` keeps Swagger on in production. `JWT_ISSUER` and `JWT_AUDIENCE` set the `iss` and `aud` claims.
-4. Docker: the image name is now `stiv1100001/sidp` (lowercase), the base image is `node:24-alpine`, and Postgres is published on `127.0.0.1` only.
+4. Docker: the image name is now `ehystiv/sidp` (lowercase), the base image is `node:24-alpine`, and Postgres is published on `127.0.0.1` only.
 
 **During the deploy**
 
@@ -117,6 +117,8 @@ These notes cover the changes from PR #19, #20, #22 and #23. Read them before yo
 ```bash
 $ docker compose up --build
 ```
+
+A prebuilt image for amd64 and arm64 is on Docker Hub as [`ehystiv/sidp`](https://hub.docker.com/r/ehystiv/sidp) (tags `1.0.0` and `latest`). To use it instead of building, run `docker compose pull` and then `docker compose up -d`.
 
 The app container runs pending migrations at startup (`DATABASE_MIGRATIONS_RUN=true`).
 
