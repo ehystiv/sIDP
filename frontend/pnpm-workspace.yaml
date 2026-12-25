@@ -1,0 +1,5 @@
+# The SPA has its own lockfile and is not part of the root workspace. Without
+# this file pnpm walks up to the root pnpm-workspace.yaml and leaves
+# frontend/pnpm-lock.yaml untouched, which breaks every Dependabot update here.
+packages:
+  - '.'
