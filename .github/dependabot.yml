@@ -17,6 +17,10 @@ updates:
       # typescript-eslint, ts-jest, ts-node, the Nest CLI and vue-tsc need it.
       - dependency-name: "typescript"
         versions: [">=7"]
+      # The types must match the Node major we run (24, see .nvmrc). Raise them
+      # by hand together with the Node upgrade.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/frontend"
     schedule:
@@ -26,6 +30,10 @@ updates:
       # typescript-eslint, ts-jest, ts-node, the Nest CLI and vue-tsc need it.
       - dependency-name: "typescript"
         versions: [">=7"]
+      # The types must match the Node major we run (24, see .nvmrc). Raise them
+      # by hand together with the Node upgrade.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
